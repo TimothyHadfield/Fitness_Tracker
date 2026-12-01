@@ -4008,7 +4008,7 @@ ok(!data.querySelector('.rep-target'),
   // says Friends. The module is still social.js — that is the code's word for
   // the feature, and this asserts the word the USER sees.
   ok(/Friends/.test(text(social)), 'and is titled Friends');
-  ok(!/\bSocial\b/.test(text(social)),
+  ok(!/Social/.test(text(social)),
      'and does not also call itself Social — one screen, one name');
   // The important one: with no account reachable it must explain itself rather
   // than render an empty friends list, which would read as "you have no
