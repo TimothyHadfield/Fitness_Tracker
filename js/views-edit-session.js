@@ -12,9 +12,9 @@
 //
 // Nothing is written until Save, so backing out changes nothing.
 
-import { store, todayISO } from './store.js';
+import { store, todayISO, pickedDay } from './store.js';
 import { LOAD_LABEL } from './exercises.js';
-import { minisOf, miniLabel, dropOrphanGroups } from './set-types.js';
+import { minisOf, miniLabel, dropOrphanGroups, recordedFields } from './set-types.js';
 import {
   setChildren, el, icon, iconBtn, toast, screenShell, emptyState, stepper,
   confirmSheet, fmtDateLong, exerciseLabel, goBack,
@@ -59,6 +59,10 @@ export async function EditSessionView(sessionId) {
     })),
   };
   const originalDate = session.date;
+  // Read off the record as it was opened, so deleting or emptying sets here
+  // cannot change which numbers an exercise outside the library shows.
+  const opened0 = new Map((session.entries || []).map((e) => [e.exerciseId, recordedFields(e, exMap.get(e.exerciseId))]));
+  const fieldsOf = (e) => opened0.get(e.exerciseId) || recordedFields(e, exMap.get(e.exerciseId));
 
   const nameInput = el('input', {
     class: 'input', type: 'text', value: draft.workoutName || '', maxlength: '60',
@@ -69,7 +73,7 @@ export async function EditSessionView(sessionId) {
   const dateInput = el('input', {
     class: 'input', type: 'date', value: draft.date, max: todayISO(),
     'aria-label': 'Day this workout is filed under',
-    onChange: (e) => { draft.date = e.target.value || originalDate; },
+    onChange: (e) => { draft.date = pickedDay(e.target.value, originalDate); e.target.value = draft.date; },
   });
 
   const locationInput = el('input', {
@@ -145,7 +149,7 @@ export async function EditSessionView(sessionId) {
 
     setChildren(list, ...draft.entries.map((entry, ei) => {
       const ex = exMap.get(entry.exerciseId);
-      const fields = ex ? ex.fields : ['weight', 'reps'];
+      const fields = fieldsOf(entry);
       const loadType = ex ? ex.loadType : null;
 
       // The set number and its delete button go on their own row ABOVE the
@@ -252,8 +256,7 @@ export async function EditSessionView(sessionId) {
 
     const entries = draft.entries
       .map((e) => {
-        const ex = exMap.get(e.exerciseId);
-        const fields = ex ? ex.fields : ['weight', 'reps'];
+        const fields = fieldsOf(e);
         return {
           exerciseId: e.exerciseId,
           exerciseName: e.exerciseName,

@@ -38,7 +38,7 @@ import {
   TOPICS, CONFIDENCE, CONFIDENCE_ORDER, SECTIONS, SECTION_ORDER, topicSources,
 } from './research-topics.js';
 import { ageCoefficient } from './strength-standards.js';
-import { minisOf, groupLabel, miniLabel } from './set-types.js';
+import { minisOf, groupLabel, miniLabel, recordedFields } from './set-types.js';
 import { yearsToShow, buildYear, daysLabel, publishedDaysLabel, DOW_LABELS } from './year-grid.js';
 import * as units from './units.js';
 import { photoBox } from './photo.js';
@@ -1469,7 +1469,7 @@ export async function DayView(date) {
   // guests' — what was done reads identically whoever did it.
   const entryNodes = (s) => s.entries.map((e, ei) => {
     const ex = exMap.get(e.exerciseId);
-    const fields = ex ? ex.fields : ['weight', 'reps'];
+    const fields = recordedFields(e, ex);
     const loadType = ex ? ex.loadType : null;
     // A superset was performed as one unit, so the record has to say so —
     // otherwise the day reads as two ordinary exercises that happened to be

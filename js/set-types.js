@@ -71,6 +71,19 @@ export function minisOf(set) {
 }
 
 /**
+ * The fields an entry was recorded with: the library's, or — for an exercise
+ * this account does not have (a friend's custom one from a group workout, a
+ * deleted one) — read off its own sets. Assuming weight and reps there made a
+ * timed set look empty, and saving the record then deleted it (2026-12-01).
+ */
+export function recordedFields(entry, ex) {
+  if (ex && Array.isArray(ex.fields) && ex.fields.length) return ex.fields;
+  const rows = allSetsOf(entry && entry.sets);
+  const known = ['weight', 'reps', 'time', 'distance'].filter((f) => rows.some((s) => s[f] !== undefined));
+  return known.length ? known : ['weight', 'reps'];
+}
+
+/**
  * Every row of an entry a maximum may be read off: each set, then the drops or
  * myo-rep minis hanging off it. The one iterator for the personal bests
  * (personal-bests.js re-exports it; its comment says why minis count) and the

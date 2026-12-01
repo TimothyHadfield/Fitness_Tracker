@@ -28,7 +28,7 @@ import {
 // ⚠️ `units` LEFT WITH THE PROFILE READOUT on 2026-09-11 — this screen prints no
 // weight of its own any more. The one on Profile does the converting.
 import * as crop from './image-crop.js';
-import { liveDraft, draftRecordedSets } from './session-draft.js';
+import { liveDraft, staleDraft, draftRecordedSets } from './session-draft.js';
 
 const go = (hash) => { location.hash = hash; };
 
@@ -1662,7 +1662,7 @@ async function signedInScreen(user, sections = [], settings = {}) {
     onClick: () => confirmSheet({
       title: 'Sign out?',
       message: 'Your data stays in your account. This device will start a fresh empty session until you sign back in.'
-        + (draftRecordedSets(liveDraft(todayISO())) ? ' The unfinished workout on this device is discarded.' : ''),
+        + (draftRecordedSets(liveDraft(todayISO())) || staleDraft(todayISO()) ? ' The unfinished workout on this device is discarded.' : ''),
       confirmLabel: 'Sign out',
       danger: false,
       onConfirm: async () => {

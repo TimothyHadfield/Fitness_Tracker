@@ -97,7 +97,8 @@ function writeDraft(raw) {
 /** Write the draft. True when it is on disk. */
 export function saveDraft(d) {
   let raw;
-  try { raw = JSON.stringify(d); } catch (_) { return false; }
+  // `lastAt`: when this workout was last worked on (see `staleDraft()`).
+  try { raw = JSON.stringify(d && typeof d === 'object' ? { ...d, lastAt: Date.now() } : d); } catch (_) { return false; }
   if (writeDraft(raw)) { setFull(false); loadClearer(); return true; }
   if (clearCaches) {
     try { clearCaches(); } catch (_) { /* nothing to clear */ }
@@ -256,6 +257,34 @@ export function liveDraft(today, now = Date.now()) {
   const yesterday = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}-`
     + String(prev.getDate()).padStart(2, '0');
   return day === yesterday ? d : null;
+}
+
+/**
+ * 🆕 2026-12-01 (audit): HOW MANY SETS SOMEBODY REALLY WORKED ON — finished, or
+ * a number changed by hand, drops included. Narrower than
+ * `draftRecordedSets()`, which counts last time's untouched numbers too: a
+ * workout that was only opened has nothing of anybody's in it.
+ */
+export function workedSets(d) {
+  const worked = (s, fields) => Boolean(s && setIsRecorded(s, fields)
+    && (s.done || s.locked || s.touched || minisOf(s).some((m) => m && (m.done || m.touched))));
+  const walk = (entries) => (entries || []).reduce((n, e) => n + ((e && e.sets) || []).filter((s) => worked(s, e.fields || [])).length, 0);
+  if (!d) return 0;
+  return walk(d.entries) + (d.others || []).reduce((n, o) => n + walk(o.entries), 0);
+}
+
+/**
+ * 🆕 2026-12-01 (audit): A WORKOUT LEFT OPEN FROM AN EARLIER DAY, or null.
+ *
+ * Not live any more, so it never reopens by itself — but opening ANY workout
+ * used to `clearDraft()` it without a word, so a lifter whose phone died before
+ * Finish lost every set the next day. One with sets worked on is now kept until
+ * it is saved or thrown away on purpose.
+ */
+export function staleDraft(today, now = Date.now()) {
+  const d = loadDraft();
+  if (!d || !d.workoutId || liveDraft(today, now)) return null;
+  return workedSets(d) ? d : null;
 }
 
 /**

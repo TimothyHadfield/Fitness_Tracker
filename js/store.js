@@ -21,7 +21,7 @@ import {
   normalizeWeight, modalReps, canNormalize, clampReps, bodyWeightOn, isRankableSet,
 } from './e1rm.js';
 import { setE1rm, shownMax } from './set-e1rm.js';
-import { normalizeGroups, plannedMinis, isNested, allSetsOf } from './set-types.js';
+import { normalizeGroups, plannedMinis, isNested, allSetsOf, recordedFields } from './set-types.js';
 import { normalizeTargets } from './set-targets.js';
 import { normalizeReps, expandRepSpec } from './set-reps.js';
 import { normalizeSchedule, pruneSchedule } from './schedule.js';
@@ -1050,6 +1050,14 @@ export function todayISO() {
   return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10);
 }
 
+/** A day picked in a date box, never later than today: `max` only greys days
+ * out, it does not stop one being typed (2026-12-01). Blank → `fallback`. */
+export function pickedDay(value, fallback = todayISO()) {
+  const today = todayISO();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return fallback;
+  return value > today ? today : value;
+}
+
 /** A timestamp's LOCAL day (YYYY-MM-DD). Slicing an ISO string gives the UTC
  * day, so an evening in Utah read as tomorrow (sweep 2026-10-16). A bare day
  * passes through. */
@@ -1273,9 +1281,18 @@ async function syncSessionBenchmarks(session) {
     // the set the map would have picked. Read through the cache: weigh-ins are
     // not the collection being written here.
     const bw = bodyWeightOn(bodyWeights, session.date);
+    // One exercise can be in a session twice (a swap and a swap back), and the
+    // row id below is per exercise: read all its sets together, or two rows
+    // share one id and the later, possibly lighter one wins (2026-12-01).
+    const byExercise = new Map();
     for (const entry of session.entries || []) {
+      const had = byExercise.get(entry.exerciseId);
+      byExercise.set(entry.exerciseId, had
+        ? { ...had, sets: [...(had.sets || []), ...(entry.sets || [])] } : entry);
+    }
+    for (const entry of byExercise.values()) {
       const ex = exMap.get(entry.exerciseId);
-      const fields = ex ? ex.fields : ['weight', 'reps'];
+      const fields = recordedFields(entry, ex);
       const values = pickBenchmarkSet(entry.sets, fields, {
         exercise: ex || null,
         bodyWeight: bw ? bw.weight : null,
@@ -3217,7 +3234,10 @@ export const auth = {
     // Identity FIRST (Google has no password): nothing is removed unless it passes.
     await impl.confirmIdentity(currentPassword);
     await impl.removeDirectory().catch(() => {});
-    return impl.deleteAccount(currentPassword, COLLECTIONS);
+    const out = await impl.deleteAccount(currentPassword, COLLECTIONS);
+    // The unfinished workout goes with the account, as on sign-out (2026-12-01).
+    try { (await import('./session-draft.js')).clearDraft(); } catch (_) { /* nothing to clear */ }
+    return out;
   },
 
   // Anything still sitting in this browser's local storage — data logged before

@@ -44,7 +44,7 @@ import { workoutCard, cardMeta } from './workout-card.js';
 // 🆕 Motion 2 · Moments (package E): skeleton, pull to refresh, kudos roll.
 import { feedSkeleton, pullToRefresh, kudosLabel, rollCount, kudosPop } from './workout-card.js';
 import { staggerIn } from './motion.js';
-import { liveDraft, draftRecordedSets } from './session-draft.js';
+import { liveDraft, staleDraft, workedSets, draftRecordedSets } from './session-draft.js';
 // Workout photos (2026-09-25) — the box, and the store's cached read.
 import { photoBox } from './photo.js';
 import { knownPhoto } from './store.js';
@@ -77,6 +77,7 @@ import {
   setChildren, el, icon, iconBtn, chevron, toast, openSheet, confirmSheet, screenShell, goBack,
   emptyState, relativeDay, miniStepper, loadBadge, trimNum, exerciseLabel,
   personFace, helpDot, parkScreen, refreshRoute, fmtClock, fmtDateShort, friendlyError,
+  oneAtATime,
 } from './ui.js';
 
 const go = (hash) => { location.hash = hash; };
@@ -1009,7 +1010,10 @@ export async function RecordChooserView() {
   const openEmpty = Boolean(open && open.workoutId === EMPTY_ID);
   const openW = openEmpty
     ? { id: EMPTY_ID, name: 'workout' }
-    : open && open.workoutId ? workouts.find((w) => w.id === open.workoutId) : null;
+    : open && open.workoutId
+      // A workout deleted while it is open still resumes (2026-12-01).
+      ? workouts.find((w) => w.id === open.workoutId) || { id: open.workoutId, name: open.workoutName || 'workout' }
+      : null;
   const target = openW || (next ? next.workout : null);
 
   const activity = (label, exerciseName) =>
@@ -1074,6 +1078,7 @@ export async function RecordChooserView() {
             }, icon('play'), 'Weightlifting'),
             el('div', { class: 'field-help', text: 'The full recorder' }),
           ]),
+      ...unsavedRow(),
 
       // Words overhaul (W-17): the activities sentence went behind a ? beside
       // its own label — it is WHY they are not rated, not WHAT they are.
@@ -1604,6 +1609,25 @@ function emptyWorkoutRow(isOpen = false) {
 function sideColumn(...parts) {
   const kids = parts.filter(Boolean);
   return kids.length ? el('div', { class: 'sys-side' }, ...kids) : null;
+}
+
+/**
+ * 🆕 2026-12-01: a workout left open on an earlier day, with sets in it. Its
+ * tap opens the runner's "was never saved" screen (Save, or Discard). Nothing
+ * at all when there is none, which is nearly always.
+ */
+function unsavedRow() {
+  const d = staleDraft(todayISO());
+  if (!d) return [];
+  return [
+    el('div', { class: 'section-label', text: 'Not saved' }),
+    el('div', { class: 'list' },
+      el('button', { class: 'row', onClick: () => go('#/session/' + encodeURIComponent(d.workoutId)) },
+        el('div', { class: 'row-main' },
+          el('div', { class: 'row-title', text: d.workoutName || 'Workout' }),
+          el('div', { class: 'row-sub', text: `${fmtDateShort(d.date || d.startedOn)} · ${plural(workedSets(d), 'set')}` })),
+        el('span', { class: 'row-chev' }, chevron()))),
+  ];
 }
 
 export async function StartPickerView({ tab = false } = {}) {
@@ -3210,7 +3234,7 @@ async function SystemEditorView(id) {
           ),
     ],
     bottom: el('button', {
-      class: 'btn primary block', text: isNew ? 'Create program' : 'Save changes', onClick: save,
+      class: 'btn primary block', text: isNew ? 'Create program' : 'Save changes', onClick: oneAtATime(save),
     }),
   });
   guardUnload(screen, () => snapshot() !== opened);
@@ -3650,7 +3674,7 @@ export async function WorkoutBuilderView(param) {
       ),
     ],
     bottom: el('button', {
-      class: 'btn primary block', text: isNew ? 'Create workout' : 'Save changes', onClick: save,
+      class: 'btn primary block', text: isNew ? 'Create workout' : 'Save changes', onClick: oneAtATime(save),
     }),
   });
   guardUnload(screen, () => snapshot() !== opened);
@@ -3965,7 +3989,7 @@ export function openCustomExerciseSheet(onPick) {
     footer: el('button', {
       class: 'btn primary block',
       text: 'Create exercise',
-      onClick: async () => {
+      onClick: oneAtATime(async () => {
         if (!name.value.trim()) { toast('Give the exercise a name'); name.focus(); return; }
         if (!chosen.size) { toast('Pick at least one thing to track'); return; }
         const ex = makeCustomExercise({
@@ -3978,11 +4002,14 @@ export function openCustomExerciseSheet(onPick) {
           // it and stores null unless it names an eligible library row.
           standInId: standIn.value || null,
         });
-        await store.addCustomExercise(ex);
+        try { await store.addCustomExercise(ex); } catch (err) {
+          toast(friendlyError(err, 'That exercise could not be saved.'), { error: true });
+          return;
+        }
         close();
         toast(`“${ex.name}” created`);
         if (onPick) onPick(ex);
-      },
+      }),
     }),
   });
 

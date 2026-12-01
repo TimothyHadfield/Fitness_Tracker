@@ -1970,6 +1970,20 @@ function position(pop, dot) {
   pop.classList.toggle('is-above', top < r.top);
 }
 
+/**
+ * A save handler that cannot run twice at once (2026-12-01). A cloud save
+ * waits up to 4 s without signal, and a form with no id yet mints one per
+ * call — so a second tap wrote the same benchmark, run or workout twice.
+ */
+export function oneAtATime(fn) {
+  let busy = false;
+  return async (...args) => {
+    if (busy) return undefined;
+    busy = true;
+    try { return await fn(...args); } finally { busy = false; }
+  };
+}
+
 export function confirmSheet({ title, message, confirmLabel = 'Delete', danger = true, onConfirm }) {
   const { close } = openSheet({
     title,
@@ -1984,7 +1998,13 @@ export function confirmSheet({ title, message, confirmLabel = 'Delete', danger =
       el('button', {
         class: 'btn ' + (danger ? 'danger' : 'primary'),
         text: confirmLabel,
-        onClick: () => { close(); onConfirm(); },
+        // 2026-12-01: a delete that failed (no storage, refused write) used to
+        // reject unseen, so the sheet closed and nothing happened or was said.
+        onClick: async () => {
+          close();
+          try { await onConfirm(); }
+          catch (err) { toast(friendlyError(err, 'That did not work. Try again.'), { error: true }); }
+        },
       }),
     ),
   });

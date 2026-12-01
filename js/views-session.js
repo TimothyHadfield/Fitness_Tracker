@@ -1,6 +1,6 @@
 // The in-workout recording flow, plus the benchmark form.
 
-import { store, social, muscleStrength, muscleRatings, todayISO, uid, DEFAULT_SETS } from './store.js';
+import { store, social, muscleStrength, muscleRatings, todayISO, pickedDay, uid, DEFAULT_SETS } from './store.js';
 import { LOAD_LABEL, bodyWeightFractionFor, loggingNoteFor } from './exercises.js';
 import {
   LEVERAGE_OPTIONS, isLeveragePickable, leverageChoice, setLeverageChoices, withLeverageChoice,
@@ -9,11 +9,11 @@ import { totalResistance, bodyWeightOn } from './e1rm.js';
 import {
   setChildren, el, icon, iconBtn, toast, screenShell, emptyState, stepper,
   fmtSet, confirmSheet, fmtDateLong, openSheet, exerciseLabel, goBack, refreshRoute,
-  parkScreen, helpDot, fmtTime, friendlyError,
+  parkScreen, helpDot, fmtTime, friendlyError, oneAtATime,
 } from './ui.js';
 import { alternativesFor } from './exercise-families.js';
 import {
-  saveDraft, loadDraft, clearDraft, liveDraft,
+  saveDraft, loadDraft, clearDraft, liveDraft, staleDraft, workedSets,
   hasNumbers, setIsRecorded, draftRecordedSets, activeSeconds, nextPersonTurn,
   draftStorageFull, onDraftStorage, stepsBackFromHere, stampTrail, EMPTY_SESSION_ID,
 } from './session-draft.js';
@@ -264,9 +264,24 @@ export async function SessionView(workoutId) {
   const wantSave = saveOnOpen !== null && saveOnOpen === workoutId;
   saveOnOpen = null;
   const isEmpty = workoutId === EMPTY_SESSION_ID;
-  const workout = isEmpty
+  let workout = isEmpty
     ? { id: EMPTY_SESSION_ID, name: EMPTY_SESSION_NAME, exercises: [] }
     : await store.getWorkout(workoutId);
+  /* 🆕 2026-12-01 (audit): THE SETS OUTLIVE THEIR TEMPLATE. Delete the workout
+   * (or its program, on this phone or another), or sign in to an account
+   * without it, while it is open — and "That workout no longer exists" was all
+   * the bar, Resume and "Save first" could open: only Discard worked. The draft
+   * holds everything the runner needs, so it runs from that. */
+  const held = liveDraft(todayISO()) || staleDraft(todayISO());
+  const inDraft = Boolean(held && held.workoutId === workoutId);
+  const gone = !workout && inDraft;
+  if (gone) {
+    workout = {
+      id: workoutId,
+      name: held.workoutName || 'Workout',
+      exercises: (held.entries || []).map((e) => ({ exerciseId: e.exerciseId, sets: (e.sets || []).length || 1 })),
+    };
+  }
   if (!workout) {
     return screenShell({
       title: 'Not found', back: () => go('#/home'),
@@ -279,7 +294,7 @@ export async function SessionView(workoutId) {
     .map((item) => ({ item, ex: exMap.get(item.exerciseId) }))
     .filter((p) => p.ex);
 
-  if (!planned.length && !isEmpty) {
+  if (!planned.length && !isEmpty && !inDraft) {
     return screenShell({
       title: workout.name, back: () => go('#/home'),
       scroll: emptyState('This workout has no exercises', 'Add some before running it.',
@@ -523,7 +538,17 @@ export async function SessionView(workoutId) {
    * one — the two disagreeing would put a workout on the screen that opening it
    * then throws away. */
   const open = liveDraft(todayISO());
-  const existingDraft = open && open.workoutId === workout.id ? open : null;
+  /* 🆕 2026-12-01: one left open on an earlier day, with sets really worked on.
+   * It opens only onto its own save screen ("Save" below); anything else asks
+   * first. It is stopped at the last moment it was worked on, so the days since
+   * are not counted as training. */
+  const stale = staleDraft(todayISO());
+  if (stale && !stale.pausedAt) {
+    stale.pausedAt = Number(stale.lastAt) || Date.parse(stale.startedAt) || Date.now();
+  }
+  const saveStale = Boolean(stale && wantSave && stale.workoutId === workout.id);
+  const existingDraft = saveStale ? stale
+    : open && open.workoutId === workout.id ? open : null;
 
   /* 🚨 STARTING A SECOND WORKOUT USED TO DELETE THE FIRST ONE WITH NO WARNING.
    *
@@ -550,9 +575,45 @@ export async function SessionView(workoutId) {
     if (lost) return conflictScreen(open, lost);
     clearDraft();
   }
-  // Yesterday's. Cleared without asking, exactly as before: it cannot be
-  // resumed, and leaving it on disk would only make tomorrow's ask about it.
-  if (!open && loadDraft()) clearDraft();
+  if (stale && !saveStale) return staleScreen(stale, workedSets(stale));
+  // Yesterday's, with nothing anybody worked on in it. Cleared without asking,
+  // as before: there is nothing in it to lose.
+  if (!open && !stale && loadDraft()) clearDraft();
+
+  /** "Monday's Push was never saved." Save it or throw it away, then carry on. */
+  function staleScreen(d, n) {
+    const name = d.workoutName || 'Workout';
+    const same = d.workoutId === workout.id;
+    return screenShell({
+      title: workout.name,
+      back: () => go('#/record'),
+      scroll: emptyState(
+        `${name} was never saved`,
+        `${fmtDateLong(d.date || d.startedOn)} · ${n} set${n === 1 ? '' : 's'}.`,
+        el('div', { class: 'conflict-actions' },
+          el('button', {
+            class: 'btn ghost',
+            text: `Discard it and start ${same ? 'again' : workout.name}`,
+            onClick: () => confirmSheet({
+              title: `Discard ${name}?`,
+              message: `${n} set${n === 1 ? '' : 's'} will be deleted. This cannot be undone.`,
+              confirmLabel: 'Discard',
+              danger: true,
+              onConfirm: () => { clearDraft(); if (gone) go('#/record'); else refreshRoute(); },
+            }),
+          })),
+      ),
+      bottom: el('button', {
+        class: 'btn primary block',
+        text: `Save ${name}`,
+        onClick: () => {
+          saveOnOpen = d.workoutId;
+          // The same workout is this very address, which navigates nowhere.
+          if (same) refreshRoute(); else go('#/session/' + encodeURIComponent(d.workoutId));
+        },
+      }),
+    });
+  }
 
   /**
    * "You already have one open." The screen that stands between a second
@@ -616,6 +677,9 @@ export async function SessionView(workoutId) {
    * workout at Finish. The cost is that a reload on the save screen forgets
    * the photo (not the workout) — pick it again. */
   let pickedPhoto = null;
+  // Save workout was tapped and has not landed or failed yet.
+  let saving = false;
+  let ownHash = location.hash;
   // 🆕 S-08a: the gym names already typed on past sessions, for the save
   // screen's suggestions. Read once, in the background; none is fine.
   let gymNames = [];
@@ -4764,7 +4828,7 @@ export async function SessionView(workoutId) {
     /* 🆕 S-07b: "Update <Workout>" — today's adds, removes and swaps go into the
      * template. After the workout has landed and never able to undo it: a
      * failure is a toast, the session is already safe. */
-    if (state.updateTemplate && !isEmpty) {
+    if (state.updateTemplate && !isEmpty && !gone) {
       const changes = templateChanges(ownerShape(), workout.exercises.map((e) => e.exerciseId));
       if (changes) {
         try { await store.updateWorkoutExercises(state.workoutId, changes); }
@@ -4828,7 +4892,13 @@ export async function SessionView(workoutId) {
     store.touchPeople(guests.map((g) => g.meta.personId).filter(Boolean))
       .catch(() => {});
 
-    clearDraft();
+    // 🆕 2026-12-01: a save takes up to ~4 s with no signal, long enough to have
+    // gone somewhere else. The draft is cleared only if it is still THIS
+    // workout's, and the finish screen never lands on top of another screen.
+    const left = location.hash !== ownHash;
+    const held2 = loadDraft();
+    if (!held2 || held2.startedAt === state.startedAt) clearDraft();
+    if (left) { toast(`${state.workoutName || 'Workout'} saved`); refreshRoute(); return; }
     showFinished(cleaned, guests, prs);
     // 🆕 2026-10-17: no signal after the app had connected — the save waited
     // ~4 s for the server, then counted as saved (Firestore holds it on this
@@ -5002,7 +5072,7 @@ export async function SessionView(workoutId) {
     const lighterRow = saveSwitch('Lighter week', Boolean(state.deload), (on) => {
       state.deload = on; saveDraft(state);
     }, 'So a planned light week never lowers next time’s numbers.');
-    const changes = isEmpty ? null
+    const changes = isEmpty || gone ? null
       : templateChanges(ownerShape(), workout.exercises.map((e) => e.exerciseId));
     const updateRow = changes
       ? saveSwitch(`Update ${state.workoutName}`, Boolean(state.updateTemplate), (on) => {
@@ -5108,7 +5178,8 @@ export async function SessionView(workoutId) {
       style: 'position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0',
       onClick: (e) => { try { if (typeof e.target.showPicker === 'function') e.target.showPicker(); } catch (_) { /* focus is enough */ } },
       onChange: (e) => {
-        state.date = e.target.value || todayISO();
+        state.date = pickedDay(e.target.value);
+        e.target.value = state.date;
         saveDraft(state);
         renderDate();
         paintDayNote();
@@ -5133,9 +5204,33 @@ export async function SessionView(workoutId) {
         // flight is two saves of the same rows; the ids are stable so it could
         // not double anybody's training, but it can double a guest's OFFER.
         saveBtn.disabled = true;
-        try { await finish(); } finally { saveBtn.disabled = false; }
+        discardBtn.disabled = true;
+        saving = true;
+        ownHash = location.hash;
+        try { await finish(); } finally { saving = false; saveBtn.disabled = false; discardBtn.disabled = false; }
       },
     }, icon('check'), 'Save workout');
+
+    /* ⚠️ THE ONE DESTRUCTIVE CONTROL IN THIS FLOW, AND IT IS DOWN HERE
+     * BELOW EVERYTHING, not beside Save. Hevy puts Discard at the bottom of
+     * this screen too. It is the first "throw a workout away" control the
+     * app has had anywhere near the normal path, so it confirms, and the
+     * confirmation names the count rather than asking abstractly. */
+    const discardBtn = el('button', {
+      class: 'btn danger save-discard',
+      text: 'Discard workout',
+      // `draftRecordedSets` — everyone's, guests included — because
+      // `clearDraft()` below deletes everyone's.
+      onClick: () => { const lost = draftRecordedSets(state); confirmSheet({
+        title: 'Discard this workout?',
+        message: lost
+          ? `${lost} recorded set${lost === 1 ? '' : 's'} will be deleted. This cannot be undone.`
+          : 'Nothing was recorded in it, so nothing is lost.',
+        confirmLabel: 'Discard',
+        danger: true,
+        onConfirm: () => { clearDraft(); go('#/home'); },
+      }); },
+    });
 
     return screenShell({
       title: 'Save workout',
@@ -5200,26 +5295,7 @@ export async function SessionView(workoutId) {
               helpDot('Their sets go under their own names, never into your training. '
                 + 'A friend with an account can add theirs to their own.'))
           : null,
-        /* ⚠️ THE ONE DESTRUCTIVE CONTROL IN THIS FLOW, AND IT IS DOWN HERE
-         * BELOW EVERYTHING, not beside Save. Hevy puts Discard at the bottom of
-         * this screen too. It is the first "throw a workout away" control the
-         * app has had anywhere near the normal path, so it confirms, and the
-         * confirmation names the count rather than asking abstractly. */
-        el('button', {
-          class: 'btn danger save-discard',
-          text: 'Discard workout',
-          // `draftRecordedSets` — everyone's, guests included — because
-          // `clearDraft()` below deletes everyone's.
-          onClick: () => { const lost = draftRecordedSets(state); confirmSheet({
-            title: 'Discard this workout?',
-            message: lost
-              ? `${lost} recorded set${lost === 1 ? '' : 's'} will be deleted. This cannot be undone.`
-              : 'Nothing was recorded in it, so nothing is lost.',
-            confirmLabel: 'Discard',
-            danger: true,
-            onConfirm: () => { clearDraft(); go('#/home'); },
-          }); },
-        }),
+        discardBtn,
       ),
       bottom: el('div', {}, saveError, saveBtn),
     });
@@ -5229,6 +5305,10 @@ export async function SessionView(workoutId) {
 
   /** Back out of the save screen into the workout, which never stopped running. */
   function backToRunner() {
+    /* 🆕 2026-12-01: NOT WHILE THE SAVE IS GOING OUT (up to 4 s with no
+     * signal). A set logged in the runner meanwhile was in neither the row
+     * being written nor the draft, which that save's success then cleared. */
+    if (saving) return;
     state.durationMin = null;
     renderDate();
     carryDemoBar(screen);
@@ -5616,7 +5696,7 @@ export async function SessionView(workoutId) {
     max: todayISO(),
     'aria-label': 'Day this workout is recorded for',
     onChange: (e) => {
-      state.date = e.target.value || todayISO();
+      state.date = pickedDay(e.target.value);
       saveDraft(state);
       renderDate();
     },
@@ -5839,7 +5919,7 @@ export async function ActivityLogView(presetName) {
   const dateInput = el('input', {
     class: 'input', type: 'date', value: state.date, max: todayISO(),
     'aria-label': 'Day this activity happened',
-    onChange: (e) => { state.date = e.target.value || todayISO(); },
+    onChange: (e) => { state.date = pickedDay(e.target.value); e.target.value = state.date; },
   });
 
   const exBtn = el('button', { class: 'row', onClick: pickExercise },
@@ -5855,7 +5935,7 @@ export async function ActivityLogView(presetName) {
   const stepWrap = el('div', { class: 'steppers' });
   const saveBtn = el('button', {
     class: 'btn primary block', text: 'Save activity',
-    disabled: !preset, onClick: save,
+    disabled: !preset, onClick: oneAtATime(save),
   });
 
   function renderSteppers() {
@@ -5953,7 +6033,7 @@ export async function BenchmarkView() {
 
   const dateInput = el('input', {
     class: 'input', type: 'date', value: state.date, max: todayISO(),
-    onChange: (e) => { state.date = e.target.value || todayISO(); },
+    onChange: (e) => { state.date = pickedDay(e.target.value); e.target.value = state.date; },
   });
 
   const exBtn = el('button', { class: 'row', onClick: pickExercise },
@@ -5966,7 +6046,7 @@ export async function BenchmarkView() {
 
   const stepWrap = el('div', { class: 'steppers' });
   const estLine = el('div', { class: 'bench-est' });
-  const submitBtn = el('button', { class: 'btn primary block', text: 'Save benchmark', disabled: true, onClick: submit });
+  const submitBtn = el('button', { class: 'btn primary block', text: 'Save benchmark', disabled: true, onClick: oneAtATime(submit) });
 
   /* ⚠️ STARTED HERE AND NOT AWAITED, which is the difference between a screen
    * that opens and one that waits. `muscleStrength()` walks the whole training
