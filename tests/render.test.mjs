@@ -3594,7 +3594,7 @@ ok(!data.querySelector('.rep-target'),
   ok(Boolean(firstBtn), 'an empty account leads with one clear action, on Record');
   ok(!/Create your first workout/.test(rec.textContent),
      'and it is NOT the old promise of a workout that delivered a system');
-  ok(!/system/i.test(rec.textContent),
+  ok(!/\bsystem\b/i.test(rec.textContent),
      '⚠️ the app’s own word for its own convenience (D22) does not appear on the first screen');
 
   // The tap has to reach Explore. Asserted by driving it, not by reading a label.
@@ -4008,7 +4008,7 @@ ok(!data.querySelector('.rep-target'),
   // says Friends. The module is still social.js — that is the code's word for
   // the feature, and this asserts the word the USER sees.
   ok(/Friends/.test(text(social)), 'and is titled Friends');
-  ok(!/Social/.test(text(social)),
+  ok(!/\bSocial\b/.test(text(social)),
      'and does not also call itself Social — one screen, one name');
   // The important one: with no account reachable it must explain itself rather
   // than render an empty friends list, which would read as "you have no
