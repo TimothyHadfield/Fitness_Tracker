@@ -81,10 +81,10 @@ await group('A', async () => {
 await group('B', async () => {
   // Last worked on 50 minutes after it started, two days ago.
   const realNow = Date.now;
-  Date.now = () => Date.parse(old().startedAt) + 50 * 60000;
-  const asWas = old({ startedAt: new Date(realNow() - 2 * 86400000).toISOString(), date: day(0), startedOn: day(0) });
+  const asWas = old();
+  const { seen, ...never } = REAL.entries[0];
+  asWas.entries.push({ ...never, exerciseId: BUILT_IN_EXERCISES.find((e) => e !== lift && e.fields.join() === 'weight,reps').id, sets: [{ weight: 50, reps: 5 }] });
   Date.now = () => Date.parse(asWas.startedAt) + 50 * 60000;
-  asWas.date = asWas.startedOn = (() => { const d = new Date(asWas.startedAt); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
   D.saveDraft(asWas);
   Date.now = realNow;
   let n = mount(await SessionView(legs.id));
@@ -99,6 +99,7 @@ await group('B', async () => {
   n = mount(await SessionView(push.id));
   ok(/Save workout/.test(n.textContent), 'B. Save opens the save screen');
   const before = (await store.getSessions()).length;
+  ok(/1 not opened — left out/.test(n.textContent), 'B. an exercise never opened starts left out');
   btn(n, /^Save workout/).click();
   await wait(150);
   const rows = await store.getSessions();
@@ -160,6 +161,7 @@ await group('E', async () => {
   location.hash = '#/home';
   const elsewhere = document.createElement('div');
   elsewhere.id = 'elsewhere';
+  elsewhere.className = 'screen';
   app.replaceChildren(elsewhere);
   await wait(400);
   store.saveSession = real;

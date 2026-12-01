@@ -1031,6 +1031,9 @@ export async function SessionView(workoutId) {
 
   if (existingDraft) {
     state = existingDraft;
+    // Left open on an earlier day: exercises never opened were not trained, so
+    // they start left out (the save screen's line puts them back).
+    if (saveStale && state.leaveOutUnopened === undefined) state.leaveOutUnopened = true;
     // Drafts written before guests existed have neither key. Normalising here
     // rather than branching everywhere is what keeps the rest of this file
     // ignorant of when its draft was written.
@@ -5175,7 +5178,7 @@ export async function SessionView(workoutId) {
     const saveDate = el('input', {
       class: 'session-date', type: 'date', value: state.date, max: todayISO(),
       'aria-label': 'Day this workout is recorded for',
-      style: 'position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0',
+      style: 'position:absolute;left:0;top:calc(50% - 22px);width:100%;height:44px;opacity:0;padding:0;border:0',
       onClick: (e) => { try { if (typeof e.target.showPicker === 'function') e.target.showPicker(); } catch (_) { /* focus is enough */ } },
       onChange: (e) => {
         state.date = pickedDay(e.target.value);

@@ -1,7 +1,7 @@
 # Fitness Tracker — progress (handoff for Claude)
 
 ## START HERE
-_2026-11-10: the 5 Waiting defaults built on branch defaults-1110 (Status "Defaults built"); rules
+_2026-12-01: set-loss audit live (first Status block). 2026-11-10: the 5 Waiting defaults built on branch defaults-1110 (Status "Defaults built"); rules
 not yet deployed. Last full update 2026-10-17 evening (manager close-out of the in-depth audit): 5 audit builders merged
 and live through fd8e47e (Status blocks "Data safety", "Calculation audit", "Visual bug fixes",
 "Runner audit", "Motion/speed audit"); full plain suite 0 FAIL on fd8e47e. Earlier the same day: lead
@@ -35,6 +35,12 @@ kudos/comments, tappable "On your workouts" strip · friend profiles and the com
 now also against **50 famous lifters** (221 lifts; Seid, Eubank, Togi added 2026-09-22) · Goals · accounts (anonymous-first, Google, delete) · offline
 PWA with deploy notice · a temporary note-to-the-developer inbox (`#/notes`, take it out when the
 first users stop being new).
+
+**Set-loss audit 2026-12-01 (`tests/audit-1201`, 23 checks; 14 fail on 2bc88f9):** a draft from an
+earlier day with worked sets is kept (`staleDraft`; Record "Not saved" row, "was never saved" screen) ·
+an open workout survives its template's deletion (`gone` in SessionView) · `oneAtATime` on save buttons ·
+`recordedFields` for exercises outside the library · no edits/discard/late finish screen during a save ·
+typed future dates clamp (`pickedDay`) · one benchmark per exercise per session · failed confirms say so.
 
 **In-depth audit 2026-10-17 (Tim: "extreamly in-depth analysis … Keep working until you don't think
 you know what to improve"): DONE.** 5 analysts → 5 builders, all live (data safety, calculation,
