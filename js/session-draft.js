@@ -284,7 +284,49 @@ export function workedSets(d) {
 export function staleDraft(today, now = Date.now()) {
   const d = loadDraft();
   if (!d || !d.workoutId || liveDraft(today, now)) return null;
-  return workedSets(d) ? d : null;
+  if (!workedSets(d)) return null;
+  // Exercises never opened were not trained, so they start left out (the save
+  // screen's line puts them back). Set here so every count and Save agree.
+  if (d.leaveOutUnopened === undefined) d.leaveOutUnopened = true;
+  // The save screen draws the runner behind it, which marks this one seen.
+  const at = d.entries && d.entries[d.index];
+  if (at) at.seen = true;
+  return d;
+}
+
+/** 🆕 S-07a: never on screen and no set touched or finished. */
+export function isUnopened(e) {
+  return !e.seen && !(e.sets || []).some((s) => s && (s.done || s.locked || s.touched));
+}
+
+/** 🆕 S-13: "You" is sitting this one out (only meaningful with others in it). */
+export function ownerSitsOut(d) {
+  return Boolean(d.ownerOut) && (d.guestNames || []).length > 0;
+}
+
+/** The sets of one entry that Save keeps. */
+export function savedSets(e) {
+  return (e.sets || []).filter((s) => setIsRecorded(s, e.fields || []));
+}
+
+/**
+ * Everybody Save writes, `{ name, entries }` each (name null = the owner), with
+ * only the entries it writes: nobody sitting out, no left-out exercises, none
+ * without a recorded set. Save, the save screen and every "N sets" read this.
+ */
+export function savedPeople(d) {
+  return [{ name: d.forName ?? null, entries: d.entries }, ...(d.others || [])]
+    .filter((p) => !(p.name == null && ownerSitsOut(d)))
+    .map((p) => ({
+      name: p.name,
+      entries: (p.entries || []).filter((e) => savedSets(e).length
+        && !(d.leaveOutUnopened && isUnopened(e))),
+    }));
+}
+
+/** How many sets Save would store from this draft, guests included. */
+export function savedSetCount(d) {
+  return savedPeople(d).reduce((n, p) => n + p.entries.reduce((m, e) => m + savedSets(e).length, 0), 0);
 }
 
 /**

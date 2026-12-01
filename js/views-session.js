@@ -13,7 +13,8 @@ import {
 } from './ui.js';
 import { alternativesFor } from './exercise-families.js';
 import {
-  saveDraft, loadDraft, clearDraft, liveDraft, staleDraft, workedSets,
+  saveDraft, loadDraft, clearDraft, liveDraft, staleDraft,
+  isUnopened, ownerSitsOut, savedSets, savedPeople, savedSetCount,
   hasNumbers, setIsRecorded, draftRecordedSets, activeSeconds, nextPersonTurn,
   draftStorageFull, onDraftStorage, stepsBackFromHere, stampTrail, EMPTY_SESSION_ID,
 } from './session-draft.js';
@@ -575,7 +576,7 @@ export async function SessionView(workoutId) {
     if (lost) return conflictScreen(open, lost);
     clearDraft();
   }
-  if (stale && !saveStale) return staleScreen(stale, workedSets(stale));
+  if (stale && !saveStale) return staleScreen(stale, savedSetCount(stale));
   // Yesterday's, with nothing anybody worked on in it. Cleared without asking,
   // as before: there is nothing in it to lose.
   if (!open && !stale && loadDraft()) clearDraft();
@@ -1031,9 +1032,6 @@ export async function SessionView(workoutId) {
 
   if (existingDraft) {
     state = existingDraft;
-    // Left open on an earlier day: exercises never opened were not trained, so
-    // they start left out (the save screen's line puts them back).
-    if (saveStale && state.leaveOutUnopened === undefined) state.leaveOutUnopened = true;
     // Drafts written before guests existed have neither key. Normalising here
     // rather than branching everywhere is what keeps the rest of this file
     // ignorant of when its draft was written.
@@ -1855,7 +1853,7 @@ export async function SessionView(workoutId) {
      * others. Same place as a guest's ✕ (only on the chip you are on, only
      * with somebody else in the workout); it toggles, and nothing of yours is
      * deleted — your sets simply are not saved while it is on. */
-    const out = ownerSitsOut();
+    const out = ownerSitsOut(state);
     const youChip = el('button', {
       class: 'chip person-chip' + (!solo && state.forName == null ? ' has-del' : '') + (out ? ' is-out' : ''),
       'aria-pressed': state.forName == null ? 'true' : 'false',
@@ -4612,7 +4610,8 @@ export async function SessionView(workoutId) {
         // session the way it was actually performed, not just as a flat list.
         ...(e.group == null ? {} : { group: e.group }),
         ...(e.setType ? { setType: e.setType } : {}),
-        sets: e.sets
+        // `savedSets()` is the filter:
+        sets: savedSets(e)
           // ⚠️ `setIsRecorded`, not `hasNumbers`, since 2026-08-29 — the two
           // differ on exactly one case and it is the one that matters: a set
           // still carrying the opening numbers the app DERIVED, which nobody
@@ -4625,7 +4624,6 @@ export async function SessionView(workoutId) {
           // (Open work 15). `setIsRecorded` carries that exception, so every
           // count on screen agrees with this filter. The derived opening guess
           // (no `fromPlan`) is still refused.
-          .filter((s) => setIsRecorded(s, e.fields))
           .map((s) => {
             // A drop the Auto-guide's Skip left behind is not work (2026-09-27).
             const kept = minisOf(s).filter((d) => hasNumbers(d, e.fields) && !d.skipped);
@@ -4682,18 +4680,15 @@ export async function SessionView(workoutId) {
   async function finish() {
     // Everybody in the session — whoever is active plus everyone parked.
     // 🆕 S-07a: "Leave out" drops the exercises nobody opened.
-    const people = [
-      { name: state.forName, entries: keptEntries(state.entries) },
-      ...state.others.map((o) => ({ name: o.name, entries: keptEntries(o.entries) })),
-    ];
+    // 🆕 S-13: "You", sitting out, is not in it — the session saves only for the others.
+    const people = savedPeople(state);
     const owner = people.find((p) => p.name == null) || { entries: [] };
     const guests = people
       .filter((p) => p.name != null)
       .map((p) => ({ name: p.name, meta: metaFor(p.name) || {}, cleaned: cleanedEntriesOf(p.entries) }))
       .filter((p) => p.cleaned.length);
 
-    // 🆕 S-13: "You" sat out — the session saves only for the others.
-    const cleaned = ownerSitsOut() ? [] : cleanedEntriesOf(owner.entries);
+    const cleaned = cleanedEntriesOf(owner.entries);
 
     if (!cleaned.length && !guests.length) {
       toast('Nothing recorded — enter at least one number');
@@ -4916,11 +4911,6 @@ export async function SessionView(workoutId) {
     }
   }
 
-  /** 🆕 S-07a: an entry list with the unopened exercises left out, if chosen. */
-  function keptEntries(entries) {
-    return state.leaveOutUnopened ? (entries || []).filter((e) => !isUnopened(e)) : (entries || []);
-  }
-
   /* 🆕 wave 2: an on/off switch on the save screen — the markup and classes of
    * Settings' `onOffSwitch` (views-data.js), so it needs no new style. */
   function saveSwitch(label, on, onChange, help) {
@@ -4947,16 +4937,6 @@ export async function SessionView(workoutId) {
     if (state.forName == null) return state.entries;
     const o = state.others.find((x) => x.name == null);
     return o ? o.entries : [];
-  }
-
-  /** 🆕 S-13: "You" is sitting this one out (only meaningful with others in it). */
-  function ownerSitsOut() {
-    return Boolean(state.ownerOut) && state.guestNames.length > 0;
-  }
-
-  /** 🆕 S-07a: never on screen and no set touched or finished. */
-  function isUnopened(e) {
-    return !e.seen && !(e.sets || []).some((s) => isDone(s) || s.touched);
   }
 
   /* ================================================================== *
@@ -5026,12 +5006,11 @@ export async function SessionView(workoutId) {
     // 🆕 S-13: "You", sitting out, is not counted — `finish()` saves nothing for you.
     const slots = [{ name: state.forName, entries: state.entries },
       ...state.others.map((o) => ({ name: o.name, entries: o.entries }))]
-      .filter((s) => !(s.name == null && ownerSitsOut()));
+      .filter((s) => !(s.name == null && ownerSitsOut(state)));
     const counts = () => {
-      const everyone = slots.map((s) => cleanedEntriesOf(keptEntries(s.entries || [])));
       return {
-        sets: everyone.reduce((n, es) => n + es.reduce((m, e) => m + e.sets.length, 0), 0),
-        exercises: new Set(everyone.flatMap((es) => es.map((e) => e.exerciseId))).size,
+        sets: savedSetCount(state),
+        exercises: new Set(savedPeople(state).flatMap((p) => p.entries.map((e) => e.exerciseId))).size,
       };
     };
     const { sets, exercises: exerciseCount } = counts();

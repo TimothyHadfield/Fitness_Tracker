@@ -57,6 +57,16 @@ globalThis.sessionStorage = {
   removeItem: (k) => sess.delete(k),
 };
 
+/* 2026-12-01: THE CLOCK STARTS ON THE FIXTURES' DAY. Their August and September
+   2026 rows are written as dates, and the app ages evidence against today, so by
+   December five checks failed with nothing wrong. It still ticks. */
+const RealDate = Date;
+const CLOCK_SHIFT = RealDate.parse('2026-09-05T16:00:00Z') - RealDate.now();
+globalThis.Date = class extends RealDate {
+  constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + CLOCK_SHIFT); }
+  static now() { return RealDate.now() + CLOCK_SHIFT; }
+};
+
 const BASE = new URL('../js/', import.meta.url).href;
 const { BUILT_IN_EXERCISES } = await import(BASE + 'exercises.js');
 const { store } = await import(BASE + 'store.js');

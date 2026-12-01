@@ -41,7 +41,8 @@ earlier day with worked sets is kept (`staleDraft`; Record "Not saved" row, "was
 an open workout survives its template's deletion (`gone` in SessionView) · `oneAtATime` on save buttons ·
 `recordedFields` for exercises outside the library · no edits/discard/late finish screen during a save ·
 typed future dates clamp (`pickedDay`) · one benchmark per exercise per session · failed confirms say so.
-Suite 12-01: 9,597 PASS, 5 FAIL, all `render` and identical on 2bc88f9: its Aug 2026 fixture dates aged out.
+Suite 12-01: 9,597 PASS; its 5 `render` FAILs were aged Aug 2026 fixtures, so that test's clock is pinned to
+2026-09-05. Every "N sets" of an unsaved workout and Save itself read `savedPeople()` (session-draft.js).
 
 **In-depth audit 2026-10-17 (Tim: "extreamly in-depth analysis … Keep working until you don't think
 you know what to improve"): DONE.** 5 analysts → 5 builders, all live (data safety, calculation,

@@ -61,7 +61,7 @@ D.clearDraft();
 const draftOf = (over = {}) => JSON.parse(JSON.stringify({
   ...REAL, startedAt: new Date(Date.now() - 600000).toISOString(),
   entries: REAL.entries.map((e) => ({ ...e, sets: e.sets.map((s, i) => (i < 2
-    ? { weight: 185, reps: 5 - i, done: true, touched: true } : s)) })),
+    ? { weight: 185, reps: 5 - i, done: true, touched: true } : { weight: 185, reps: 5 })) })),
   ...over,
 }));
 const day = (n) => { const d = new Date(Date.now() - n * 86400000);
@@ -89,11 +89,16 @@ await group('B', async () => {
   Date.now = realNow;
   let n = mount(await SessionView(legs.id));
   ok(D.loadDraft() && D.loadDraft().workoutId === push.id, 'B. opening another workout keeps the unsaved one');
-  ok(/Push was never saved/.test(n.textContent) && /2 sets/.test(n.textContent), 'B. ... and says which, with its 2 sets');
+  ok(/Push was never saved/.test(n.textContent) && /\d sets?\b/.test(n.textContent), 'B. ... and says which');
+  // "N sets" must be what Save stores: 2 finished + 1 left at last time's numbers;
+  // the never-opened exercise is left out.
+  const said = (t) => Number((t.match(/(\d+) sets?\b/) || [])[1]);
+  const onScreen = said(n.textContent);
   n = mount(await SessionView(push.id));
   ok(/was never saved/.test(n.textContent), 'B. opening the same workout asks too');
   mount(await RecordChooserView());
   ok(/Not saved/.test(app.textContent), 'B. Record lists it');
+  const onRow = said(app.querySelector('.section-label + .list .row-sub').textContent);
   n = mount(await SessionView(legs.id));
   btn(n, /^Save Push/).click();
   n = mount(await SessionView(push.id));
@@ -107,7 +112,35 @@ await group('B', async () => {
   ok(rows.length === before + 1 && row && row.date === day(2), 'B. it saves on the day it was done');
   ok(row && row.entries[0].sets[0].weight === 185 && row.entries[0].sets[1].reps === 4, 'B. with its sets');
   ok(row && Math.round((Date.parse(row.finishedAt) - Date.parse(row.startedAt)) / 60000) === 50, 'B. duration (50 min) ends when it was last worked on');
+  const stored = row ? row.entries.reduce((k, e) => k + e.sets.length, 0) : -1;
+  ok(stored === 3, `B. Save stores 3 sets, as before (${stored})`);
+  ok(onRow === stored, `B. the Record row says what Save stores (${onRow} / ${stored})`);
+  ok(onScreen === stored, `B. so does the "never saved" screen (${onScreen} / ${stored})`);
   ok(!D.loadDraft(), 'B. and the draft is gone');
+  // A joint workout, with "You" sitting out, the last exercise shown unopened, and "Keep" chosen.
+  for (const [name, over] of [
+    ['joint', { guestNames: ['Rae'], personMeta: { Rae: {} } }],
+    ['joint, you sitting out', { guestNames: ['Rae'], personMeta: { Rae: {} }, ownerOut: true }],
+    ['kept', { leaveOutUnopened: false }],
+  ]) {
+    const d = { ...JSON.parse(JSON.stringify(asWas)), ...over };
+    if (over.guestNames) d.others = [{ name: 'Rae', index: 0, entries: JSON.parse(JSON.stringify(asWas.entries)) }];
+    D.saveDraft(d);
+    mount(await RecordChooserView());
+    const says = said(app.querySelector('.section-label + .list .row-sub').textContent);
+    btn(mount(await SessionView(legs.id)), /^Save Push/).click();
+    const shown = mount(await SessionView(push.id)).querySelectorAll('.save-stat-value');
+    const ids = new Set((await store.getSessions()).map((s) => s.id));
+    const guestIds = new Set((await store.getGuestSessions()).map((s) => s.id));
+    btn(app, /^Save workout/).click();
+    await wait(200);
+    const all = [...(await store.getSessions()).filter((s) => !ids.has(s.id)),
+      ...(await store.getGuestSessions()).filter((s) => !guestIds.has(s.id))];
+    const kept = all.reduce((k, s) => k + s.entries.reduce((m, e) => m + e.sets.length, 0), 0);
+    ok(kept > 0 && says === kept && [...shown].some((x) => x.textContent === String(kept)),
+      `B. ${name}: the row says what is stored (${says} / ${kept})`);
+    D.clearDraft();
+  }
   ok(D.staleDraft && (D.saveDraft(old()), D.loadDraft().lastAt > 0), 'B. every save stamps lastAt');
   D.saveDraft(old({ entries: REAL.entries }));
   n = mount(await SessionView(legs.id));

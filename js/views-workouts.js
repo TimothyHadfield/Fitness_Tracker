@@ -44,7 +44,7 @@ import { workoutCard, cardMeta } from './workout-card.js';
 // 🆕 Motion 2 · Moments (package E): skeleton, pull to refresh, kudos roll.
 import { feedSkeleton, pullToRefresh, kudosLabel, rollCount, kudosPop } from './workout-card.js';
 import { staggerIn } from './motion.js';
-import { liveDraft, staleDraft, workedSets, draftRecordedSets } from './session-draft.js';
+import { liveDraft, staleDraft, savedSetCount, draftRecordedSets } from './session-draft.js';
 // Workout photos (2026-09-25) — the box, and the store's cached read.
 import { photoBox } from './photo.js';
 import { knownPhoto } from './store.js';
@@ -1625,7 +1625,7 @@ function unsavedRow() {
       el('button', { class: 'row', onClick: () => go('#/session/' + encodeURIComponent(d.workoutId)) },
         el('div', { class: 'row-main' },
           el('div', { class: 'row-title', text: d.workoutName || 'Workout' }),
-          el('div', { class: 'row-sub', text: `${fmtDateShort(d.date || d.startedOn)} · ${plural(workedSets(d), 'set')}` })),
+          el('div', { class: 'row-sub', text: `${fmtDateShort(d.date || d.startedOn)} · ${plural(savedSetCount(d), 'set')}` })),
         el('span', { class: 'row-chev' }, chevron()))),
   ];
 }
