@@ -4580,7 +4580,20 @@ ok(!data.querySelector('.rep-target'),
     exercises: [{ exerciseId: bench.id, sets: 1, notes: '' }],
   });
 
-  // ---- with no art, which is the shipped state ----
+  // ---- a 3D figure (2026-12-29): the runner's name opens it ----
+  const { MOVES } = await import(BASE + 'exercise-moves.js');
+  localStorage.removeItem(DRAFT);
+  {
+    const s = await mount(SessionView(w.id));
+    const b = s.querySelector('.ex-label-btn.ex-label-3d');
+    ok(b && b.getAttribute('aria-label') === 'Show Barbell Bench Press in 3D'
+       && b.querySelector('h2.session-ex-name').textContent === 'Barbell Bench Press',
+       'a lift with a 3D figure: its name in the runner is the button that opens it');
+  }
+
+  // ---- with no picture and no figure: a plain name ----
+  const figure = MOVES[bench.id];
+  delete MOVES[bench.id];
   localStorage.removeItem(DRAFT);
   {
     const s = await mount(SessionView(w.id));
@@ -4593,7 +4606,8 @@ ok(!data.querySelector('.rep-target'),
        'the heading is still a plain heading with the plain name');
   }
 
-  // ---- now give that one exercise a picture ----
+  // ---- now give that one exercise a picture (which beats the figure) ----
+  MOVES[bench.id] = figure;
   MANIFEST[bench.id] = 'webp';
   try {
     localStorage.removeItem(DRAFT);

@@ -3275,6 +3275,47 @@ a.seg {
    backdrop and its contrast is against that, in both themes. */
 .exview-name { color: #fff; font-size: var(--fs-lg); font-weight: var(--fw-med); text-align: center; }
 
+/* ================================================================== *
+ * The 3D figure (2026-12-29, js/exercise-3d.js)
+ *
+ * On the app's own ground, not on white: the figure has no background of its
+ * own. Everything but the figure has a fixed height, so nothing moves when
+ * the switch or an arrow is tapped.
+ * ================================================================== */
+.ex-label-3d > svg { flex: none; color: var(--ink-faint); }
+
+.ex3d,
+.ex3d-x {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  background: var(--ground); color: var(--ink);
+  overscroll-behavior: contain; outline: none;
+}
+.ex3d { animation: fade-in var(--t) var(--ease-out); }
+.ex3d-x { animation: fade-out var(--t) var(--ease-in) forwards; pointer-events: none; }
+.ex3d-top {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 8px 10px 8px var(--pad);
+}
+.ex3d-name { font-size: var(--fs-lg); font-weight: var(--fw-med); min-width: 0; }
+.ex3d-stage { position: relative; flex: 1 1 0; min-height: 0; }
+.ex3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.ex3d-msg {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px;
+  color: var(--ink-soft); font-size: var(--fs-md); text-align: center;
+}
+.ex3d-foot { flex: none; width: 100%; max-width: 480px; margin: 0 auto; padding: 0 var(--pad) 12px; }
+.ex3d-line { display: flex; align-items: center; height: 56px; }
+.ex3d-arrow { flex: none; }
+.ex3d-caption { flex: 1 1 0; min-width: 0; text-align: center; font-size: var(--fs-md); color: var(--ink-soft); }
+.ex3d-mistake { color: var(--ink); font-weight: var(--fw-med); }
+.ex3d-count { color: var(--ink-faint); font-size: var(--fs-sm); }
+.ex3d-controls { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.ex3d-controls .segmented { flex: 1 1 0; min-width: 0; }
+.ex3d-controls .seg { flex: 1 1 0; }
+
 /* ⚠️ THE SWAP SHORTLIST (2026-08-30). Five rows and a way onward, so the sheet
    is short enough not to want its own scroller — `.search-results` is written
    for the 275-row picker and claims `flex: 1` with a 120px floor, which inside

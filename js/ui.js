@@ -4,6 +4,7 @@ import { FIELD_META, plateLoadFor } from './exercises.js';
 import { plateLoad, plateLabel, plateDrawing, inventoryFor } from './plates.js';
 import { plateDrawingSvg } from './bar-view.js';
 import { imageFor } from './exercise-images.js';
+import { moveFor } from './exercise-moves.js';
 import { safeAvatar } from './social.js';
 import * as units from './units.js';
 // Motion 2 · Surfaces (2026-09-25): the springs the surfaces below ride, and
@@ -158,6 +159,7 @@ const PATHS = {
   down: 'M6 9.5l6 6 6-6',
   sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 4.5v5M8 14.5v5',
   play: 'M7.5 5.5v13l11-6.5z',
+  pause: 'M8.5 6v12M15.5 6v12',
   list: 'M4 6.5h2M4 12h2M4 17.5h2M9.5 6.5H20M9.5 12H20M9.5 17.5H20',
   // Two links of a chain, joined and broken. The broken one is the OFF state,
   // so the control reads as "these are not joined yet" rather than as a
@@ -1486,6 +1488,13 @@ export function openPhotoViewer({ src, from = null, alt = 'Workout photo', byKey
 // viewer through this hook instead.
 setPhotoOpener((o) => openPhotoViewer(o));
 
+/* The 3D viewer, fetched on the first tap and never before (js/exercise-3d.js). */
+function open3D(opts) {
+  return import('./exercise-3d.js')
+    .then((m) => m.openExercise3D(opts))
+    .catch((err) => { console.warn('[3d]', err); toast('The 3D view didn’t load'); });
+}
+
 /**
  * An exercise's name with its picture beside it, where there is one.
  *
@@ -1512,6 +1521,18 @@ export function exerciseLabel({
   const label = name || (exercise && exercise.name) || '';
   const src = imageFor(exercise);
   const nameNode = el(tag, { class: className, text: label });
+  /* 🆕 THE 3D FIGURE (2026-12-29, Tim: "Start adding the Talktofit designs to
+   * the Fitness app now"). A lift with a figure and no picture: the name opens
+   * it. Same rule as the picture inside a row (inControl): the row keeps its
+   * own job. The faint play mark is what says the name can be tapped. */
+  if (!src && !inControl && moveFor(exercise)) {
+    const btn = el('button', {
+      class: 'ex-label ex-label-btn ex-label-3d',
+      'aria-label': `Show ${label} in 3D`,
+      onClick: () => open3D({ exercise, name: label, opener: btn }),
+    }, nameNode, icon('play', 14));
+    return btn;
+  }
   if (!src) return nameNode;
 
   const thumb = el('img', {
@@ -1550,6 +1571,11 @@ if (typeof document !== 'undefined' && document.addEventListener) {
  * a back swipe or a link left a sheet or a ? box open over a screen it no
  * longer belonged to). */
 const openSurfaces = new Set();
+/** For a surface built in another file. Returns the way to take it off again. */
+export function trackSurface(close) {
+  openSurfaces.add(close);
+  return () => openSurfaces.delete(close);
+}
 /** Close every open sheet, ? box and photo. The router calls this when the
  *  hash changes — never on a repaint of the same screen. */
 export function closeSurfaces() {

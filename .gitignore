@@ -16,6 +16,8 @@ node_modules/
 # this app may carry donations one day and a phone crops. Without this exception
 # the popover ships a broken image, which is how it was caught.
 !img/figures/*.jpg
+# The two skins of the 3D figures (js/exercise-3d.js).
+!exercise-3d/skins/*.jpg
 package.json
 package-lock.json
 
