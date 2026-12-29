@@ -198,10 +198,10 @@ async function renderPlan(body, fileName, headers, records, cols, opts) {
   let weightPlan = null;
   let needsWeightUnit = false;
   if (cols.weight) {
-    const unit = opts.weightUnit || imp.weightUnitOf(cols.weight);
-    if (!unit) needsWeightUnit = true;
+    const unit = opts.weightUnit || imp.weightUnitIn(records, cols);
+    const read = imp.readWeights(records, cols, { ...opts, weightUnit: unit, sourceName });
+    if (read.needsUnit) needsWeightUnit = true;
     else {
-      const read = imp.readWeights(records, cols, { ...opts, weightUnit: unit, sourceName });
       weightPlan = imp.planImport(read.rows, weights, (r) => r.date, { keepSameDay: true });
       weightPlan.problems = read.problems;
       weightPlan.unit = unit;

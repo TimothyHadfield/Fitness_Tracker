@@ -539,6 +539,10 @@ export const OWN_SET_WINDOW_DAYS = 180;
 /** Sets at or under this many reps are the ones a maximum is read from first (plan §3.8, decision i). */
 export const OWN_SET_LOW_REPS = 8;
 
+/** How long a benchmark stands against a longer workout set (rule 4 below). Our
+ *  own round number, the same three weeks progression.js calls a lay-off. */
+export const BENCHMARK_HOLD_DAYS = 21;
+
 /**
  * This person's most credible set on ONE exercise, as a maximum — the caption's
  * first choice (header: "the lift's own set comes first").
@@ -557,6 +561,18 @@ export const OWN_SET_LOW_REPS = 8;
  *      set: it was a deliberate attempt at a maximum, not a working set with
  *      unknown reps in reserve.
  *   3. Then the largest e1RM, and on a tie the newer set.
+ *   4. 🆕 2026-12-29: A NEWER SET THAT PROVES THE SEAT TOO LOW TAKES IT. Rule 2
+ *      alone let an August benchmark of 185 × 5 stand over last week's 205 × 4,
+ *      or a single at 225, and 75 × 5 stand over a later 70 × 12 the app had
+ *      said was good for 5–8. Two ways in, both with a larger e1RM and neither
+ *      open to an older set:
+ *        · eight reps or fewer (or no more reps than the seat), on a later day,
+ *          or heavier on the same day;
+ *        · more reps than that, on a later day, and past the top of the band
+ *          `repPrediction()` gives at that weight.
+ *      Decision d's own case still holds: a back-off set the same day never
+ *      hides the 215 × 3, and a benchmark cannot be moved by a long set for
+ *      `BENCHMARK_HOLD_DAYS`.
  *
  * Before those rules (2026-09-24): a set held by the typo quarantine is not a
  * candidate, and a set matched or beaten on BOTH weight and reps by another in
@@ -648,9 +664,28 @@ export function ownBestSet(exercise, rows, forDate) {
   const beats = (a, b) => !b || a.tier < b.tier
     || (a.tier === b.tier && (a.e1rm > b.e1rm
       || (a.e1rm === b.e1rm && String(a.date) > String(b.date))));
+  // Rule 4 in the header: has `c` shown that `seat` is no longer the max?
+  const outgrew = (c, seat) => {
+    const day = dayNumber(c.date);
+    const seatDay = dayNumber(seat.date);
+    if (day === null || seatDay === null || day < seatDay || !(c.e1rm > seat.e1rm)) return false;
+    if (c.reps <= Math.max(OWN_SET_LOW_REPS, seat.reps)) return day > seatDay || c.load > seat.load;
+    if (day === seatDay) return false;
+    if (seat.source === 'benchmark' && day - seatDay < BENCHMARK_HOLD_DAYS) return false;
+    const said = repPrediction(seat.e1rm, c.load, { exercise, perSide: seat.perSide });
+    return Boolean(said) && (said.over || (said.high !== null && c.reps > said.high));
+  };
   const pick = (list) => {
     let best = null;
-    for (const c of dominate(list)) if (beats(c, best)) best = c;
+    const pool = dominate(list);
+    for (const c of pool) if (beats(c, best)) best = c;
+    /* Rule 4: a newer set that proves the seat too low takes it. Each round's
+     * winner has a larger estimate than the last, so this always ends. */
+    for (let seat = best; seat;) {
+      seat = pool.filter((c) => outgrew(c, best))
+        .reduce((top, c) => (beats(c, top) ? c : top), null);
+      if (seat) best = seat;
+    }
     return best;
   };
   return pick(kept.filter((c) => c.recent)) || pick(kept);

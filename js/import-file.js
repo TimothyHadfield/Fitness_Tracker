@@ -63,17 +63,30 @@ export function parseCSV(text, delimiter = ',') {
   return rows.filter((r) => r.length > 1 || (r[0] !== undefined && r[0].trim() !== ''));
 }
 
-/** Header row + body → array of objects keyed by the (trimmed) header. */
+/**
+ * Header row + body → array of objects keyed by the (trimmed) header.
+ *
+ * 🆕 2026-12-29: A REPEATED HEADER NO LONGER OVERWRITES THE FIRST. Strava writes
+ * "Distance" twice, kilometres then metres, and the metres won: a 4.55 km run
+ * came in as 2,828 miles. The first keeps the name; the next is "Distance (2)".
+ */
 export function toRecords(rows) {
   if (!rows.length) return { headers: [], records: [] };
   const headers = rows[0].map((h) => String(h || '').trim());
+  const times = {};
+  const keys = headers.map((h) => {
+    times[h] = (times[h] || 0) + 1;
+    return times[h] > 1 ? repeatOf(h, times[h]) : h;
+  });
   const records = rows.slice(1).map((r) => {
     const o = {};
-    headers.forEach((h, n) => { o[h] = r[n] === undefined ? '' : String(r[n]).trim(); });
+    keys.forEach((h, n) => { o[h] = r[n] === undefined ? '' : String(r[n]).trim(); });
     return o;
   });
   return { headers, records };
 }
+
+const repeatOf = (header, n = 2) => `${header} (${n})`;
 
 /* ------------------------------------------------------------------ *
  * Finding the columns
@@ -118,6 +131,17 @@ export function detectColumns(headers) {
   if (found.duration && norm(found.duration) === 'time' && found.weight && !found.distance) {
     delete found.duration;
   }
+  /* 🆕 2026-12-29: ONE ROW PER MEASUREMENT. Cronometer's biometrics file is
+   * Day, Group, Metric, Unit, Amount: the weight is the Amount of the rows whose
+   * Metric says Weight, and each row names its own unit. */
+  if (!found.weight) {
+    const at = (name) => headers.find((h) => norm(h) === name);
+    if (at('metric') && at('unit') && at('amount')) {
+      found.weight = at('amount');
+      found.metric = at('metric');
+      found.unit = at('unit');
+    }
+  }
   return found;
 }
 
@@ -143,8 +167,9 @@ export function readDate(cell, order) {
   if (!s) return null;
 
   // ISO, with or without a time. Unambiguous, and what most exports use.
-  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  // One-digit months and days too: Cronometer has written 2017-5-26.
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/);
+  if (iso) return `${iso[1]}-${pad(Number(iso[2]))}-${pad(Number(iso[3]))}`;
 
   // "Aug 26, 2026, 10:17:33 AM" / "26 Aug 2026" — the month is a word, so the
   // day and month cannot be confused whatever order they come in.
@@ -172,6 +197,32 @@ export function readDate(cell, order) {
 }
 
 const pad = (n) => String(n).padStart(2, '0');
+
+/** Is this Strava's own activities.csv? Read off its first three columns. */
+function isStravaFile(records) {
+  const have = new Set(Object.keys(records[0] || {}).map(norm));
+  return ['activityid', 'activitydate', 'activityname'].every((h) => have.has(h));
+}
+
+/**
+ * 🆕 2026-12-29: STRAVA'S "Activity Date" IS UTC, so a 9 pm run in Utah was filed
+ * under the next day. "Aug 26, 2026, 3:10:00 AM" → the day it is on this device.
+ * Source for UTC: strava_py reads this same file and localises the column as UTC
+ * before converting (github.com/marcusvolz/strava_py, plot_dumbbell.py); Strava
+ * itself documents nothing. A run done in another time zone is read in this one.
+ * Null when the cell has another shape — the caller then keeps the day as written.
+ */
+function stravaLocalDate(cell) {
+  const m = String(cell || '').trim()
+    .match(/^([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)?$/i);
+  const month = m ? MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  if (month < 0) return null;
+  let h = Number(m[4]);
+  if (/pm/i.test(m[7] || '') && h < 12) h += 12;
+  if (/am/i.test(m[7] || '') && h === 12) h = 0;
+  const d = new Date(Date.UTC(Number(m[3]), month, Number(m[2]), h, Number(m[5]), Number(m[6] || 0)));
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 /**
  * Read the WHOLE column and decide whether its slash dates can be resolved
@@ -253,6 +304,40 @@ export function weightUnitOf(header) {
   return null;
 }
 
+/**
+ * 🆕 2026-12-29: weigh-ins' unit from the header, or from the file's own Unit
+ * column when it has one. Null = the file does not say, so ask.
+ */
+export function weightUnitIn(records, cols) {
+  if (!cols.metric) return weightUnitOf(cols.weight);
+  const row = records.find((r) => isWeightRow(r, cols) && weightUnitOf(r[cols.unit]));
+  return row ? weightUnitOf(row[cols.unit]) : null;
+}
+const isWeightRow = (r, cols) => ['weight', 'bodyweight'].includes(norm(r[cols.metric]));
+
+/**
+ * 🆕 2026-12-29: the second "Distance" column, when the file proves it is metres.
+ * Strava's first one is km or miles as the account shows it (metres for a swim);
+ * the second is always metres. Proof is the numbers: most rows must differ by
+ * exactly a kilometre's or a mile's worth. Otherwise null, and the unit is asked.
+ */
+function metresColumn(records, cols) {
+  const second = cols.distance && repeatOf(cols.distance);
+  if (!second || !records.length || !(second in records[0])) return null;
+  const strava = isStravaFile(records);
+  let rows = 0;
+  let agree = 0;
+  for (const r of records) {
+    const a = readNumber(r[cols.distance]);
+    const b = readNumber(r[second]);
+    if (!(a > 0) || !(b > 0)) continue;
+    rows++;
+    const near = (x) => Math.abs(b / a / x - 1) < 0.03;
+    if (near(1000) || near(1609.344) || (strava && near(1))) agree++;
+  }
+  return agree > rows / 2 ? second : null;
+}
+
 const MI_PER_KM = 0.621371;
 const MI_PER_M = 0.000621371;
 export const LB_PER_KG = 2.2046226218;
@@ -322,17 +407,21 @@ export function readActivities(records, cols, opts = {}) {
    * priced — the difference was that only one of the two had been thought
    * about, which is exactly how a class of bug survives being "handled".
    * `null` means REFUSE and ask; it never means "probably miles". */
-  const distUnit = opts.distanceUnit || distanceUnitOf(cols.distance);
+  const metres = metresColumn(records, cols);
+  const distCol = metres || cols.distance;
+  const distUnit = metres ? 'm' : opts.distanceUnit || distanceUnitOf(cols.distance);
   if (cols.distance && !distUnit) {
     return { rows: [], problems, needsDistanceUnit: true };
   }
+  const strava = isStravaFile(records);
 
   for (const r of records) {
-    const date = cols.date ? readDate(r[cols.date], order) : null;
+    const date = cols.date
+      ? (strava && stravaLocalDate(r[cols.date])) || readDate(r[cols.date], order) : null;
     if (!date || typeof date !== 'string') { problems.undated++; continue; }
 
     const name = (cols.name && r[cols.name]) ? String(r[cols.name]).trim().slice(0, 80) : 'Activity';
-    const miles = cols.distance ? toMiles(readNumber(r[cols.distance]), distUnit) : null;
+    const miles = cols.distance ? toMiles(readNumber(r[distCol]), distUnit) : null;
     const seconds = cols.duration ? readDuration(r[cols.duration], durUnit) : null;
 
     // A row with neither a distance nor a time records nothing. Importing it
@@ -365,12 +454,15 @@ export function readActivities(records, cols, opts = {}) {
  */
 export function readWeights(records, cols, opts = {}) {
   const order = opts.dateOrder;
-  const unit = opts.weightUnit || weightUnitOf(cols.weight);
+  const fileUnit = opts.weightUnit || weightUnitIn(records, cols);
   const out = [];
   const problems = { undated: 0, empty: 0, implausible: 0 };
-  if (!unit) return { rows: [], problems, needsUnit: true };
+  // A Cronometer file with no Weight rows has nothing to ask about.
+  const list = cols.metric ? records.filter((r) => isWeightRow(r, cols)) : records;
+  if (!fileUnit && list.length) return { rows: [], problems, needsUnit: true };
 
-  for (const r of records) {
+  for (const r of list) {
+    const unit = (cols.metric && weightUnitOf(r[cols.unit])) || fileUnit;
     const date = cols.date ? readDate(r[cols.date], order) : null;
     if (!date || typeof date !== 'string') { problems.undated++; continue; }
     const raw = cols.weight ? readNumber(r[cols.weight]) : null;

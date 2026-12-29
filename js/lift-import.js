@@ -58,6 +58,8 @@ const COLS = {
   // 🆕 A spreadsheet's "Sets" column is a COUNT (3 × 5), not the set's number.
   setCount: ['sets', 'setcount', 'numberofsets', 'numsets', 'noofsets'],
   setType: ['settype', 'type'],
+  // 🆕 2026-12-29: Fitbod's own true/false column.
+  isWarmup: ['iswarmup'],
   weight: ['weightkg', 'weightlbs', 'weightlb', 'weight', 'load', 'kg', 'lbs', 'lb'],
   unit: ['unit', 'units', 'weightunit'],
   reps: ['reps', 'rep', 'repetitions'],
@@ -148,6 +150,7 @@ export function liftDateOrder(records, format) {
 function setKind(r, cols) {
   const t = norm(cols.setType ? r[cols.setType] : '');
   const o = String(cols.setOrder ? r[cols.setOrder] : '').trim().toLowerCase();
+  if (cols.isWarmup && /^(true|yes|1(\.0+)?)$/i.test(String(r[cols.isWarmup] || '').trim())) return 'warmup';
   if (t.startsWith('warm') || o === 'w' || o.startsWith('warm')) return 'warmup';
   if (t.startsWith('drop') || o === 'd' || o.startsWith('drop')) return 'drop';
   if (o.startsWith('rest') || t.startsWith('rest') || t.startsWith('cool')) return 'skip';
