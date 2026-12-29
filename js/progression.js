@@ -83,7 +83,8 @@
 // volume-map.js and optimal.js.
 
 import { volumeContributions } from './volume-map.js';
-import { totalResistance, MAX_EVIDENCE_REPS, e1rm } from './e1rm.js';
+// setDifficulty, not e1rm: this file only asks which of two sets is harder.
+import { totalResistance, MAX_EVIDENCE_REPS, setDifficulty } from './e1rm.js';
 import { bodyWeightFractionFor } from './exercises.js';
 
 /* ------------------------------------------------------------------ *
@@ -814,10 +815,10 @@ export function suggestProgression({
   const earnReps = (() => {
     const s = Number(step);
     if (!givenRange(planRange) || assisted || weightless || !(s > 0) || !(resistance > 0)) return null;
-    const next = e1rm(resistance + s, range[0]);
+    const next = setDifficulty(resistance + s, range[0]);
     if (!next) return null;
     for (let r = range[1]; r <= REP_CEILING; r++) {
-      const now = e1rm(resistance, r);
+      const now = setDifficulty(resistance, r);
       if (now && next <= now) return r;
     }
     return null;
@@ -1021,8 +1022,8 @@ export function suggestProgression({
      * top of the range — no extra rep past it — and name microplates or an
      * extra set. The ceiling branch above stays the backstop. */
     if (!assisted && s > 0 && resistance > 0) {
-      const now = e1rm(resistance, range[1]);
-      const next = e1rm(resistance + s, range[0]);
+      const now = setDifficulty(resistance, range[1]);
+      const next = setDifficulty(resistance + s, range[0]);
       if (earned || (now && next && next <= now)) {
         return {
           ...base,

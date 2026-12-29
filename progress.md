@@ -47,6 +47,16 @@ dumbbell weight: `weightForReps(oneRepTotal / 2, 10)` for per-hand lifts; 2) lin
 the plan, so `suggestion.pastPlan`'s extra rep is not pre-filled; 3) ui.js stepper `display()` still
 rounds kg to one decimal. Apple Health is still listed on the import screen but can't be opened.
 
+**Tim approved 2026-12-29 ("keep wroking on whatever you recommend"):**
+`tests/private-import-1229` (13), `comeback-1229`, `light-max-1229` (6), each seen failing on a16eb44.
+**Imports are private:** `importRows` puts `private: true` on NEW sessions, `buildProjection` skips them;
+rows without the flag still publish (their sets can still show in the rating's top three) ·
+**after a long break** `suggestProgression` starts lighter (`COMEBACK`: 10 % at 8 weeks, 20 % at 6 months),
+with `suggestion.note` for the runner's "Last time" line, then earns half the way back per session
+(`historyFor(...).breaks`) · **light maxes:** `K_FLOOR` 12, so nothing from 53 lb up moves and 20×10 is 31,
+not 37 (`docs/research.md` §1.7). `MODEL_VERSION` 2026-12-29a, so saved goals offer a re-freeze.
+Progression compares sets with `setDifficulty()`, never `e1rm()`.
+
 **Set-loss audit 2026-12-01 (`tests/audit-1201`, 23 checks; 14 fail on 2bc88f9):** a draft from an
 earlier day with worked sets is kept (`staleDraft`; Record "Not saved" row, "was never saved" screen) ·
 an open workout survives its template's deletion (`gone` in SessionView) · `oneAtATime` on save buttons ·
@@ -90,18 +100,8 @@ Nuzzo's table now sets only the band WIDTH (SD/mean). This partly reverses Tim's
 reads drop/myo minis (`allSetsOf`, now in set-types.js) · Profile "usual": whole weeks only, a real 0
 shows "usual 0". NOT changed (Tim's calls): volume attribution, Goals effort wording, D11 bias.
 
-**Visual bug fixes and Runner audit fixes 2026-10-17** → `docs/archive/progress-2026-12-29.md`.
-
-**Motion/speed audit 2026-10-17 (`tests/motion-fix.test.mjs`, 14 of 17 seen failing on 3ffe3c3):**
-sw.js serves the cached app after 2 s on a slow network (`NAV_WAIT_MS`; 8 s server → drawn 8.6 s →
-2.6 s) · first Profile tap 4x CPU long task 4.5 s → 0.6 s (e1rm `sortedWeighIns` memo, idle
-`idleTask`/`idleBreath` chunked warm-up, ratings memo key now carries sex, `warmScreensWhenIdle` +
-`prewarmProfile`) · motion.js reads once per frame; gestures `isPhone` caches a REAL MediaQueryList
-only (a stub falls back to innerWidth — nav-motion's stub broke otherwise) · Profile Years keeps the
-switch under the finger (`holdSwitchStart/End`, `.cal-hold` spacer); Months GLIDES to this month ·
-Data `.graph-controls` min-height 44 · update bar springs like a toast, above the runner footer,
-"Updating…" on Refresh, gone ≤260 ms on dismiss (sw-update checks 300 ms) · `:active` for `.seg`,
-`.set-del`, `.help-dot` · runner date box 16px scaled ×0.71875 (no iOS zoom).
+**Visual bug fixes, Runner audit fixes, Motion/speed audit 2026-10-17** →
+`docs/archive/progress-2026-12-29.md`.
 
 **Tim's two answers 2026-10-17 (`tests/final-1017.test.mjs` 16; 7 seen failing on 3776132):**
 Finished no longer scrolls the list: the finished row and rows below stay put (393×659 WebKit: 51 →

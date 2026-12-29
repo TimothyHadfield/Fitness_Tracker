@@ -9,4 +9,4 @@
 //
 // BUMP THIS whenever js/muscle-evidence.js's RATIOS, js/strength-standards.js's medians or
 // spreads, or js/e1rm.js's curve change in a way that moves a number. A date plus a letter.
-export const MODEL_VERSION = '2026-09-13a';
+export const MODEL_VERSION = '2026-12-29a';
