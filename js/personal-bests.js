@@ -162,6 +162,11 @@ export function typoQuarantine(rows) {
   return out;
 }
 
+/* 🆕 2026-12-29: doubling from a small count is ordinary progress — pull-ups 1 to
+ * 2 — and it was held off Profile until the next session. A slipped digit (5 to
+ * 50) is a jump of ten or more. Ours, not a measured number. */
+const REPS_MIN_JUMP = 10;
+
 /**
  * 🆕 THE SELF-CORROBORATED SLIP — 2026-09-27 (overhaul EA-3 / EB-6).
  *
@@ -177,9 +182,10 @@ export function typoQuarantine(rows) {
  *
  * @param {Array} live    rows with a `date`
  * @param {Function} val  row → the number compared (an e1RM, or reps)
+ * @param {number} [minJump=0]  the jump must also be at least this big
  * @returns {Set} rows to hold
  */
-function jumpHold(live, val) {
+function jumpHold(live, val, minJump = 0) {
   const out = new Set();
   const byDay = new Map();
   for (const r of live) {
@@ -194,7 +200,7 @@ function jumpHold(live, val) {
   let bestEarlier = 0;
   for (let i = 0; i < days.length; i++) {
     const t = top(days[i]);
-    const line = bestEarlier * QUARANTINE_MIN_RATIO;
+    const line = Math.max(bestEarlier * QUARANTINE_MIN_RATIO, bestEarlier + minJump);
     if (bestEarlier > 0 && t >= line) {
       const agreed = days.slice(i + 1).some((d) => top(d) >= t * RELEASE_TOLERANCE);
       if (!agreed) {
@@ -233,7 +239,7 @@ export function holdTypos(rows, opts = {}) {
   const list = (rows || []).filter((r) => r && dayNumberOf(r.date) !== null);
   if (opts.metric === 'reps') {
     const live = list.filter((r) => Number(r.reps) > 0);
-    const out = live.length < 2 ? new Set() : jumpHold(live, (r) => Number(r.reps));
+    const out = live.length < 2 ? new Set() : jumpHold(live, (r) => Number(r.reps), REPS_MIN_JUMP);
     if (out.size >= live.length) out.clear();
     return out;
   }

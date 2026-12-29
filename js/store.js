@@ -6061,9 +6061,13 @@ function volumeWindow(sessions, windowDays, today) {
    * swing by day of the week. If anything was logged before the window opened,
    * the whole window is history and the whole window is the divisor. */
   const first = Math.min(...inWindow.map((s) => volumeDayNum(s.date)));
+  /* 🆕 2026-12-29: AND ONLY WHEN THAT OLDER SESSION IS WITHIN A WEEK OF THE
+   * WINDOW — optimal.js observedDaysPerWeek()'s rule (EST-FIX). One workout five
+   * months ago made a lifter two weeks back from a break read half her sets. */
+  const windowStart = todayNum - windowDays + 1;
   const olderExists = (sessions || []).some((s) => {
     const n = volumeDayNum(s.date);
-    return n !== null && n <= todayNum - windowDays;
+    return n !== null && n < windowStart && n >= windowStart - 7;
   });
   const rawSpan = olderExists ? windowDays : todayNum - first + 1;
   /* 🆕 EB-13 (2026-09-27): THE FENCEPOST. Measured from the first session, a

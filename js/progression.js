@@ -659,7 +659,28 @@ export function suggestProgression({
   const couldLoad = !assisted && last.weightless
     && fields.includes('weight') && !(bodyBase > 0);
 
-  if (atCeiling && (weightless
+  /* 🆕 2026-12-29: A PLAN'S FIXED REPS COULD NEVER EARN THE WEIGHT. 5×5 at the
+   * empty bar said "the same again" for good: 5 lb is past the 10 % band, and
+   * EA-2's way out drops the reps to the bottom of the range, which "5" does not
+   * have. So when a PLAN names the reps, find the rep count at this weight that
+   * makes the step, taken at the plan's bottom reps, no harder (EA-2's own test).
+   * Short of it, one more rep; at it, the weight. Nothing within REP_CEILING:
+   * null, and the lift holds as before. With no plan range this never runs, so
+   * EA-2's "never past its range" stands there. */
+  const earnReps = (() => {
+    const s = Number(step);
+    if (!givenRange(planRange) || assisted || weightless || !(s > 0) || !(resistance > 0)) return null;
+    const next = e1rm(resistance + s, range[0]);
+    if (!next) return null;
+    for (let r = range[1]; r <= REP_CEILING; r++) {
+      const now = e1rm(resistance, r);
+      if (now && next <= now) return r;
+    }
+    return null;
+  })();
+  const earned = earnReps !== null && last.repsAtTop >= earnReps;
+
+  if (atCeiling && !earned && (weightless
     || (!unpriced && smallestHonestIncrement(resistance, step, loadCeiling(exercise)) === null))) {
     return {
       fromWeight: weightless ? null : last.topWeight,
@@ -858,7 +879,7 @@ export function suggestProgression({
     if (!assisted && s > 0 && resistance > 0) {
       const now = e1rm(resistance, range[1]);
       const next = e1rm(resistance + s, range[0]);
-      if (now && next && next <= now) {
+      if (earned || (now && next && next <= now)) {
         return {
           ...base,
           kind: 'load',
@@ -870,6 +891,18 @@ export function suggestProgression({
           headline: `+${fmt(s)}${bodyBase > 0 ? ' added' : ''} and back to ${range[0]} reps`,
           why: `Top of ${rangeText} twice in a row. ${fmt(s)} is a ${pct} % jump, bigger than the `
             + `usual ${bandText()}, but at ${range[0]} reps it is no harder than what you just did.`,
+        };
+      }
+      if (earnReps !== null) {
+        return {
+          ...base,
+          kind: 'reps',
+          pastPlan: true,
+          weight: last.topWeight,
+          reps: last.repsAtTop + 1,
+          headline: `one more rep ${atLoad}`,
+          why: `${fmt(s)} more is a ${pct} % jump. At ${earnReps} reps in every set the weight moves, `
+            + `and reps go back to ${range[0]}.`,
         };
       }
     }

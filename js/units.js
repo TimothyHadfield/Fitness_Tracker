@@ -124,11 +124,15 @@ export function weightStep() {
  * A weight for display, in the user's unit, without the unit on the end.
  * Kilograms keep one decimal: they are stored as pounds, so a round 60 kg is
  * 132.277 lb underneath and would otherwise come back as 60.000000000001.
+ * 🆕 2026-12-29: a quarter-kilo weight (41.25, off 1.25 kg plates) keeps both
+ * decimals. Only those: 225 lb is still 102.1 kg, not 102.06.
  */
 export function fmtWeight(lb) {
   const v = toDisplay(lb);
-  const rounded = current === 'kg' ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100;
-  return String(rounded);
+  if (current !== 'kg') return String(Math.round(v * 100) / 100);
+  const quarter = Math.round(v * 4) / 4;
+  if (Math.abs(v - quarter) < 0.005) return String(quarter);
+  return String(Math.round(v * 10) / 10);
 }
 
 /** A weight for display WITH its unit — the normal case. */
