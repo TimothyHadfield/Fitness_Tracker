@@ -386,7 +386,7 @@ Asked · Decided · Built · Verified how · Open.
   we're only doing 20-24 common lifts. Why shouldn't we do all of them that they designed?"*
 - **Built:** 27 lifts (lying leg curl dropped: its roller never reaches the ankles), each looked at as rendered sheets (both bodies, every mistake). Name → full
   screen figure, Correct form | Mistakes, play/pause, drag to turn. Muscles in the accent colour,
-  mistakes in the danger colour. Body follows the profile's sex, male when unset. 26.5 MB in the repo.
+  mistakes in the danger colour. Body follows the profile's sex, male when unset. 25.3 MB in the repo.
 - **Decided (defaults Tim can change):** a small play mark after a tappable name · mistakes seen half
   as close as upstream (its camera cut the head off on a phone) · "Licenses" row in Account.
 - **Verified how:** `tests/exercise-3d`; headless WebKit and Chromium in demo mode at 320, 375,
