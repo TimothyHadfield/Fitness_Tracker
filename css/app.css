@@ -8677,7 +8677,8 @@ p > .help-dot { margin: -9px -9px -9px 4px; }
   inset: -11px 0 0;
   z-index: -1;
   pointer-events: none;
-  background-color: color-mix(in srgb, var(--ground) 80%, transparent);
+  /* 97%, not 80%: rows parked behind it on open read through "Last time" (2026-12-29). */
+  background-color: color-mix(in srgb, var(--ground) 97%, transparent);
   background-image: var(--grain);
   -webkit-backdrop-filter: saturate(170%) blur(20px);
   backdrop-filter: saturate(170%) blur(20px);
