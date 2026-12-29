@@ -104,7 +104,7 @@
 //   • the steppers hang from the bottom of the body, so no line above them,
 //     and no missing picture, can move them.
 
-import { el, icon, setChildren, toast, stepper, fmtSet } from './ui.js';
+import { el, icon, setChildren, toast, stepper, fmtSet, toggleHelp } from './ui.js';
 import { LOAD_LABEL, loggingNoteFor, bodyWeightFractionFor, plateLoadFor } from './exercises.js';
 import { stepsFor, minisOf, miniLabel } from './set-types.js';
 import { plateLoad, inventoryFor } from './plates.js';
@@ -197,10 +197,49 @@ export function attachGuide(ctx) {
   const where = el('div', { class: 'guide-where' });
   // The name — the button that opens its picture, where there is one.
   const exName = el('div', { class: 'guide-name' });
-  // Everything the pane says about the exercise, in one slot that scrolls on
-  // its own when a step has more lines than the screen has room for: the
+  // Everything the pane says about the exercise, in one slot that gives way
+  // when a step has more lines than the screen has room for (`fitNote`): the
   // steppers and Next never leave the screen.
-  const exNote = el('div', { class: 'guide-note' });
+  const exNote = el('div', {
+    class: 'guide-note',
+    onClick: () => { if (exNote.classList.contains('is-cut')) toggleHelp(exNote, allLines(), { label: 'About this exercise' }); },
+    onKeydown: (e) => { if (e.target === exNote && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); exNote.click(); } },
+  });
+  /** Every line in full, for the box a tap opens. */
+  function allLines() {
+    const lines = [...exNote.children].filter((n) => !n.hasAttribute('aria-hidden')).map((n) => {
+      const c = n.cloneNode(true);
+      c.classList.remove('is-out', 'has-more');
+      for (const dot of c.querySelectorAll('.help-dot')) dot.remove();
+      return c;
+    });
+    return el('div', { class: 'help-pop-body guide-note-all' }, ...lines);
+  }
+  /**
+   * Whole lines only (2026-12-29: a coach's note was sliced through its second
+   * line at 375 px). When they do not all fit, the note takes one line ending
+   * in …, a line with no room is left out, and a tap reads all of it.
+   */
+  function fitNote() {
+    const lines = [...exNote.children];
+    exNote.classList.remove('is-cut');
+    for (const n of lines) n.classList.remove('is-out', 'has-more');
+    const room = exNote.clientHeight;
+    const cut = room > 0 && exNote.scrollHeight > room + 1;
+    exNote.classList.toggle('is-cut', cut);
+    if (cut) { exNote.setAttribute('role', 'button'); exNote.tabIndex = 0; }
+    else { exNote.removeAttribute('role'); exNote.removeAttribute('tabindex'); return; }
+    let last = null;
+    const top = exNote.getBoundingClientRect().top;
+    // Placed before any is taken out: a line below one that does not fit does not either.
+    const ends = lines.map((n) => n.getBoundingClientRect().bottom - top);
+    lines.forEach((n, i) => {
+      if (i > 0 && ends[i] > room + 1) n.classList.add('is-out');
+      else if (!n.hasAttribute('aria-hidden')) last = n;
+    });
+    const words = last && last.classList.contains('note-card') ? last.lastElementChild : null;
+    if (last && !(words && words.scrollWidth > words.clientWidth)) last.classList.add('has-more');
+  }
   // `.steppers` only while the guide is showing: the runner keeps exactly one
   // set of controls on screen, and a hidden empty copy would be a second.
   const steps = el('div', { class: 'guide-steppers' });
@@ -559,6 +598,7 @@ export function attachGuide(ctx) {
     setLabel(nextLabel(state, cur, (!past && to) || peekNext(state, cur)));
     setBack();
     paintTop();
+    fitNote();
   }
 
   /**
@@ -635,7 +675,10 @@ export function attachGuide(ctx) {
     if (setsList.scrollLeft > a.offsetLeft) setsList.scrollLeft = a.offsetLeft;
   }
   // The first paint is before this screen is on the page, with nothing to measure.
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => seeCurrent()).observe(setsList);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => seeCurrent()).observe(setsList);
+    new ResizeObserver(() => fitNote()).observe(body);
+  }
 
   /** The strip: the list, and which of Swap / Skip / + Set apply here. */
   function paintTop() {

@@ -1678,6 +1678,12 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
   background: var(--ground);
   margin-bottom: 3px;
 }
+/* "Last time" stops under the name, so it is there when the pane opens scrolled
+   past the warm-ups (2026-12-29). --ex-head-h is measured by renderPane. */
+.pane-scroll > .prefill-note {
+  position: sticky; top: var(--ex-head-h, 0px); z-index: 2;
+  padding-block: 4px; margin-block: -4px;
+}
 .session-head-row .session-ex-name { flex: 1; min-width: 0; }
 .swap-btn {
   flex: none;
@@ -7831,6 +7837,13 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
 /* Room for "Last time" and a line of the coach's note (2026-12-29). */
 .guide-body > .guide-note:has(> .note-card) { min-height: 44px; }
 .guide-note .note-card { flex-direction: row; gap: 6px; }
+/* No room for every line (`fitNote()` in guide-mode.js): whole lines only, the
+   note on one with …, and a tap reads all of it in the ? box (2026-12-29). */
+.guide-body > .guide-note.is-cut { overflow: hidden; cursor: pointer; }
+.guide-note.is-cut > .is-out { display: none; }
+.guide-note.is-cut > .note-card > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.guide-note.is-cut > .has-more::after { content: '…'; }
+.guide-note-all { display: flex; flex-direction: column; gap: 7px; }
 .guide-note[hidden] { display: none; }
 .guide-note > * { flex: none; }
 .guide-how { font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--ink-soft); }
@@ -7877,7 +7890,7 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
 /* On a step with many lines the drawing gives way first — it scales down
    (the viewBox is `meet`, so it stays whole and centred) to a floor — so the
    lines above it keep room to be read (2026-09-27 review). */
-.guide-body > .guide-bar { flex: 0 6 auto; min-height: 60px; aspect-ratio: 360 / 150; }
+.guide-body > .guide-bar { flex: 0 60 auto; min-height: 60px; aspect-ratio: 360 / 150; }
 .guide-body > .guide-bar > .bar-draw { height: 100%; aspect-ratio: auto; }
 .bar-draw { display: block; width: 100%; height: auto; aspect-ratio: 360 / 150; overflow: visible; }
 .guide-bar.is-empty .bar-draw { opacity: .35; }
@@ -8657,6 +8670,7 @@ p > .help-dot { margin: -9px -9px -9px 4px; }
    padding: a sticky box stops at the padding edge, and the rows scrolling
    through that strip showed above the name. */
 .pane-scroll > .session-head > .session-head-row { background: none; }
+.pane-scroll > .prefill-note::before,
 .pane-scroll > .session-head > .session-head-row::before {
   content: '';
   position: absolute;
@@ -8668,11 +8682,15 @@ p > .help-dot { margin: -9px -9px -9px 4px; }
   -webkit-backdrop-filter: saturate(170%) blur(20px);
   backdrop-filter: saturate(170%) blur(20px);
 }
+/* "Last time" under it: the same strip, meeting the name's with no gap. */
+.pane-scroll > .prefill-note::before { inset: -1px 0 0; }
+[data-glass="off"] .pane-scroll > .prefill-note::before,
 [data-glass="off"] .pane-scroll > .session-head > .session-head-row::before {
   background-color: var(--ground);
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 @media (prefers-reduced-transparency: reduce) {
+  .pane-scroll > .prefill-note::before,
   .pane-scroll > .session-head > .session-head-row::before {
     background-color: var(--ground);
     -webkit-backdrop-filter: none; backdrop-filter: none;

@@ -102,7 +102,6 @@ function intro(pick) {
       + 'archive (activities.csv)'),
     source('MacroFactor', 'Settings › Data Export'),
     source('Cronometer', 'Settings › Account › Export Data'),
-    source('Apple Health', 'profile › Export All Health Data'),
     source('Spreadsheet', 'first row names the columns (lifting: date, exercise, weight, reps)'),
   );
 }

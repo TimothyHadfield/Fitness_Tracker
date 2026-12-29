@@ -1845,11 +1845,16 @@ export function helpDot(body, { label = 'What does this mean?', title = null } =
     onClick: (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (openHelp && openHelp.owner === dot) { openHelp.close(); return; }
-      showHelp(dot, body, title, label);
+      toggleHelp(dot, body, { label, title });
     },
   }, '?');
   return dot;
+}
+
+/** The same box, hung from any other control (`owner`); a second tap closes it. */
+export function toggleHelp(owner, body, { label = '', title = null } = {}) {
+  if (openHelp && openHelp.owner === owner) { openHelp.close(); return; }
+  showHelp(owner, body, title, label);
 }
 
 /**
@@ -1925,7 +1930,7 @@ function showHelp(dot, body, title, label) {
     if (typeof dot.focus === 'function') dot.focus();
   };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  const onOutside = (e) => { if (!pop.contains(e.target) && e.target !== dot) close(); };
+  const onOutside = (e) => { if (!pop.contains(e.target) && !dot.contains(e.target)) close(); };
 
   const pop = el('div', {
     class: 'help-pop',

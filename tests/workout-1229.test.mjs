@@ -637,5 +637,70 @@ await group('A', async () => {
   ok(r.mine === 2, `A. with both sets (${r.mine})`);
 });
 
+/* N: the numbers builder's leftovers and the sliced note. Seen failing on 6b9d080. */
+await group('N', async () => {
+  // The extra rep that earns a step too big to take reaches the box.
+  const [CURL, CABLE] = ['Barbell Curl', 'Cable Lateral Raise'].map(id);
+  for (const n of [2, 5]) {
+    await store.saveSession({
+      workoutName: 'Light', date: ago(n).slice(0, 10), startedAt: ago(n), finishedAt: ago(n), isBenchmark: false,
+      entries: [{ exerciseId: CURL, sets: [0, 1, 2].map(() => ({ weight: 50, reps: 10 })) }, { exerciseId: CABLE, sets: [0, 1, 2].map(() => ({ weight: 20, reps: 15 })) }],
+    });
+  }
+  await open([{ id: CURL, sets: 3, more: { reps: [10, 10, 10] } }, { id: CABLE, sets: 3, more: { reps: [[12, 15], [12, 15], [12, 15]] } }]);
+  const [c, l] = draft().entries;
+  const say = (e) => e.sets.map((s) => `${s.weight}x${s.reps}`).join(' ');
+  ok(c.suggestion.pastPlan && c.repPlan && !c.repPlan.withheld, `N. 50 × 10 twice: progression asks for one more rep (${c.suggestion.headline})`);
+  ok(c.sets.every((s) => s.weight === 50 && s.reps === 11), `N. ... and the sets open at 11, past a plan of 10 (${say(c)})`);
+  ok(l.suggestion.pastPlan && l.repPlan.withheld === 'too-many-reps', `N. a 12–15 plan the app will not price (${l.repPlan.withheld})`);
+  ok(l.sets.every((s) => s.weight === 20 && s.reps === 16), `N. ... opens at 16 too (${say(l)})`);
+});
+await group('N', async () => {
+  // A first dumbbell weight is one you can lift ten times by the app's own curve.
+  const { repsForWeight } = await import(BASE + 'e1rm.js');
+  const { estimateOneRM } = await import(BASE + 'exercise-estimate.js');
+  const { muscleStrength } = await import(BASE + 'store.js');
+  const DB = id('Dumbbell Bench Press');
+  await open([DB]);
+  const e = draft().entries[0];
+  const est = estimateOneRM(BUILT_IN_EXERCISES.find((x) => x.id === DB), (await muscleStrength()).muscles);
+  const w = e.sets[0].weight;
+  const [here, up] = [w, w + 5].map((x) => repsForWeight(est.oneRM / 2, x));
+  ok(e.opening === 'derived' && here >= 10 && up < 10, `N. first dumbbell bench: ${w} a hand, ${here.toFixed(1)} reps to failure (${w + 5}: ${up.toFixed(1)})`);
+});
+await group('N', async () => {
+  // A long note on a small screen: whole lines, and a tap reads it all.
+  const NOTE = 'Chest up, feet flat, and pause for a full second on the chest before every press.';
+  await open([{ id: BENCH, more: { notes: NOTE } }], { view: 'guide', edit: (d) => { d.entries[0].notes = NOTE; } });
+  const slot = app.querySelector('.guide-note');
+  const fix = (n, k, v) => Object.defineProperty(n, k, { value: v, configurable: true });
+  const popped = () => document.querySelector('.help-pop');
+  slot.click();
+  ok(!slot.classList.contains('is-cut') && !popped(), 'N. a note that fits is not a button');
+  // 54 px of room for a 20 px line and a 62 px note, as measured at 375 px.
+  const real = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    const bottom = this.classList.contains('note-card') ? 44 : this.parentNode === slot ? 20 : 0;
+    return { top: 0, left: 0, right: 0, width: 0, height: bottom, bottom };
+  };
+  fix(slot, 'clientHeight', 34); fix(slot, 'scrollHeight', 85);
+  await press(setBtn(/^Set 2/));
+  ok(slot.classList.contains('is-cut') && slot.getAttribute('role') === 'button', 'N. one that does not fit is cut to whole lines');
+  const out = slot.querySelector('.note-card');
+  ok(out && out.classList.contains('is-out'), 'N. ... a line with no room is left out, not sliced');
+  const before = at();
+  slot.click();
+  ok(popped() && popped().textContent.includes(NOTE) && /Last time/.test(popped().textContent), `N. ... and a tap reads all of it (${popped() ? popped().textContent : 'nothing'})`);
+  ok(at() === before, 'N. ... with the set still the same');
+  slot.click();
+  window.HTMLElement.prototype.getBoundingClientRect = real;
+  document.querySelectorAll('.help-pop').forEach((n) => n.remove());
+});
+await group('N', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(process.env.JS_DIR ? `${BASE}${f}` : `../js/${f}`, import.meta.url), 'utf8');
+  ok(!/Apple Health/.test(read('views-import.js')) && !/Apple Health/.test(read('views-account.js')), 'N. Apple Health is offered nowhere');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

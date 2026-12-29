@@ -162,9 +162,11 @@ const rec = await store.saveSession({
   ok(long.length === 0, `no import sentence reaches 15 words (${long.join(' | ') || 'none'})`);
   const dot = im.querySelector('.field-help .help-dot');
   ok(Boolean(dot), 'the "what comes in" caveat sits behind a ? beside the intro');
-  for (const name of ['Strava', 'MacroFactor', 'Cronometer', 'Apple Health', 'Spreadsheet']) {
+  for (const name of ['Strava', 'MacroFactor', 'Cronometer', 'Spreadsheet']) {
     ok([...im.querySelectorAll('strong')].some((s) => s.textContent === name), `${name} is listed`);
   }
+  // Its export is XML, which this screen cannot read (2026-12-29).
+  ok(!/Apple Health/.test(im.textContent), 'Apple Health is not offered');
   ok(/activities\.csv/.test(im.textContent), 'Strava\'s file name is still given');
 }
 

@@ -427,5 +427,9 @@ Asked · Decided · Built · Verified how · Open.
   them", per person · the Auto-guide with every set, person and exercise tappable. Three pushes.
 - **Verified how:** `tests/workout-1229` (142), each group seen failing on the code before it; full plain
   suite and `sw-update` before each push; WebKit shots at 393, 375 and laptop, dark and light, demo mode.
+- **Then, a fourth push (test group N):** a plan's sets open at the extra rep progression asks for · a
+  first dumbbell weight is one you can lift ten times (65 → 60 in the test) · "Last time" stays under the
+  name when the list opens past warm-ups · a long coach's note ends in "…" and a tap reads it · Apple
+  Health off the import screen.
 - **Open:** a real iPhone · Tim's try at the gym decides phase 2 (dropping the Edit list) · wording and
   looks he can redirect are listed in the plan's BUILT section.

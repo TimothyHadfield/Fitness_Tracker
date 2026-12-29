@@ -1005,7 +1005,7 @@ async function personalSections({ mode }) {
     el('div', { class: 'card' },
       el('div', { class: 'help-line' },
         el('div', { class: 'section-label', text: 'Bring in data from another app' }),
-        helpDot('Export your data from Strava, Apple Health, MacroFactor, Cronometer or a '
+        helpDot('Export your data from Strava, MacroFactor, Cronometer or a '
           + 'spreadsheet, then bring the file in here. Nothing is sent anywhere — the file is read '
           + 'on this device, and the next screen says what it found before anything is written.',
         { label: 'How importing works' })),

@@ -46,17 +46,18 @@ long set; same-day back-offs never win) · a plan's fixed reps earn a too-big st
 (`earnReps`, progression.js) · `volumeWindow` ignores sessions over a week older than its window · rep
 records are held only for a jump of 10+ · 41.25 kg shows as 41.25 · Strava: metres column, UTC dates →
 this device's day; Cronometer Metric/Unit/Amount files; Fitbod `isWarmup`. Profile/runner max = now, Data
-and records = best ever: meant to differ. **Open, in views-session.js (was locked):** 1) line ~528, first
-dumbbell weight: `weightForReps(oneRepTotal / 2, 10)` for per-hand lifts; 2) line ~891 clamps the reps to
-the plan, so `suggestion.pastPlan`'s extra rep is not pre-filled; 3) ui.js stepper `display()` still
-rounds kg to one decimal. Apple Health is still listed on the import screen but can't be opened.
+and records = best ever: meant to differ. Fixed in the runner the same day
+(`workout-1229` group N): the first per-hand weight is halved before the curve; `pastPlan`'s extra rep is
+pre-filled; Apple Health is off the import screen (parser kept). **Open:** ui.js stepper `display()` still
+rounds kg to one decimal.
 
 **Workout screen, phases 0 and 1 2026-12-29 (`docs/workout-screen-plan.md`, BUILT section;
 `tests/workout-1229`):** every set in the Auto-guide is a button; a finished one opens with a small Edit
 and the big button goes back to the set you were on (`openStep`, `locked`, `sync` in guide-mode.js) ·
 people pills and Exercises in the guide · Finish asks once about unfinished sets, "Leave out" / "Count
 them" (`d.unfinished`; `savedPeople()` returns filtered copies) · a likely typo is held on its own set
-(`typoGate`). **Phase 2 (dropping the Edit list) is NOT authorized: Tim tries this at the gym first.**
+(`typoGate`) · the guide shows whole lines only, a tap reads the rest (`fitNote`); in the list "Last time"
+sticks under the name (`--ex-head-h`). **Phase 2 (dropping the Edit list) is NOT authorized: Tim tries this at the gym first.**
 
 **Set-loss audit 2026-12-01 (`tests/audit-1201`)** → `docs/archive/progress-2026-12-29.md`. Every "N sets"
 of an unsaved workout and Save itself read `savedPeople()`; `render`'s clock is pinned to 2026-09-05.

@@ -525,10 +525,13 @@ export async function SessionView(workoutId) {
     // conversion the rating was built with (same as exercise-estimate.js), so
     // the opening weight and the ratings agree.
     const oneRepTotal = ev.fromKeyLift(best, rating.estimate);
-    const forTen = e1.weightForReps(oneRepTotal, DEFAULT_REPS);
+    // 🔄 2026-12-29: halved BEFORE the curve, not after. A per-hand lift goes
+    // through it one hand at a time (js/set-e1rm.js), and the curve is not
+    // proportional, so halving after it asked too much: 70s for a true 65.
+    const oneRep = ex.loadType === 'per_side' ? oneRepTotal / 2 : oneRepTotal;
+    const forTen = e1.weightForReps(oneRep, DEFAULT_REPS);
     if (!(forTen > 0)) return decline();
-    const shown = ex.loadType === 'per_side' ? forTen / 2 : forTen;
-    const derived = { weight: shown, from: best.muscle };
+    const derived = { weight: forTen, from: best.muscle };
     derivedWeights.set(ex.id, derived);
     return derived;
   }
@@ -872,6 +875,8 @@ export async function SessionView(workoutId) {
         const applied = max && usable
           ? prescribed.map((spec) => weightRangeForReps(spec, max, step))
           : null;
+        // One rep past the plan's top, asked for by progression (0 otherwise).
+        const pastReps = suggestion && suggestion.pastPlan ? Number(suggestion.reps) || 0 : 0;
         if (applied && applied.every(Boolean)) {
           /* 🆕 EA-1 (wave 2): THE PLAN'S WEIGHT NEVER WENT UP. It was priced
            * off the all-time best and rounded down, so a lifter who took the
@@ -888,10 +893,12 @@ export async function SessionView(workoutId) {
             if (!sets[i]) return;
             const progressed = reachedBottom ? Number(sets[i].weight) || 0 : 0;
             if (progressed > 0 && progressed >= a.weight) {
-              // Progression's own reps, held inside the plan's range.
+              // Progression's own reps, held inside the plan's range. 🔄
+              // 2026-12-29: past its top only by the rep `pastPlan` asks for,
+              // which is how a light lift earns a step too big to take yet.
               const r = normalizeRepSpec(prescribed[i]) || a.reps;
               sets[i].weight = progressed;
-              sets[i].reps = Math.min(r[1], Math.max(r[0], Number(sets[i].reps) || r[0]));
+              sets[i].reps = Math.min(Math.max(r[1], pastReps), Math.max(r[0], Number(sets[i].reps) || r[0]));
               return;
             }
             sets[i].weight = a.weight;
@@ -929,7 +936,7 @@ export async function SessionView(workoutId) {
               ? (own && own.bodyIncluded ? 'bodyweight' : 'no-max')
               : 'too-many-reps',
           };
-          prescribed.forEach((spec, i) => { const r = normalizeRepSpec(spec); if (sets[i] && r) sets[i].reps = r[0]; });
+          prescribed.forEach((spec, i) => { const r = normalizeRepSpec(spec); if (sets[i] && r) sets[i].reps = pastReps ? Math.min(pastReps, Math.max(r[0], Number(sets[i].reps) || 0)) : r[0]; });
         }
       }
 
@@ -2586,6 +2593,11 @@ export async function SessionView(workoutId) {
     return assistWords(totalResistance(ex, weight, state.bodyWeight));
   }
 
+  const headSize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    const head = pane.querySelector('.session-head-row');
+    if (head && head.offsetHeight) pane.style.setProperty('--ex-head-h', `${head.offsetHeight}px`);
+  }) : null;
+
   function renderPane(opts) {
     const keepScroll = Boolean(opts && opts.keepScroll);
     const wasAt = pane.scrollTop;
@@ -3608,6 +3620,14 @@ export async function SessionView(workoutId) {
       warmLine,
       setList,
     );
+
+    // "Last time" sticks right under the name (app.css), so it is on screen when
+    // the pane opens scrolled past warm-ups (2026-12-29). It needs the height.
+    if (headSize) {
+      headSize.disconnect();
+      const head = pane.querySelector('.session-head-row');
+      if (head) headSize.observe(head);
+    }
 
     /* 🆕 2026-09-27 (overhaul I-1): LANDING ON AN EXERCISE STARTS AT THE TOP —
      * AND THEN SHOWS THE OPEN SET. Measured at 393×659: with warm-ups above it,
