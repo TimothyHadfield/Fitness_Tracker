@@ -16,6 +16,11 @@ Branch `exercise-3d`, worktree `C:/Users/timha/AppData/Local/Temp/claude/wt/fitn
 - **Don't add exercises to our library** for their other designs. Report how many of their designs have no exercise of ours, as a grouped list (stretches, mobility, equipment variants, new lifts...), so Tim can decide.
 - Still loaded per tap, never precached, phone cache bounded. Report the total repo size added; **stop and tell the manager if the published site would pass 500 MB.**
 
+### Matching and by-eye checks are done by four helper agents (2026-12-29)
+- Results: `e3d/review/result-1.json` to `result-4.json` in the old scratchpad (format in `e3d/review/BRIEF.md`): ours, theirs, verdict `ok | unsure | bad | none`, `dropMistakes`, note. Saved as they go. **Use only "ok" entries, and leave out each entry's `dropMistakes`.**
+- Batch 1 ships first from the builder's own checked lifts. Batch 2 = every remaining "ok", **once the manager says the four have finished**; look at ~15 of them in the real viewer.
+- Renders: `e3d/s3.mjs`, not `s2.mjs` (real GPU, 2-3 s a lift, takes one of two render slots; `channel: 'chromium'`, `--use-angle=d3d11`). The laptop is at 100% CPU: one browser of your own, test suites split only as far as the CPU allows.
+
 ## Requirements from the manager's brief
 - Batch 1: about 20 most common lifts, all main muscle groups; more later must be a data-only step. Mapping is an explicit hand-checked table of ids, never name matching.
 - For every lift look at start/middle/end, correct and each mistake; drop or swap any that sinks into things, moves wrongly, or doesn't match our grip/equipment.
