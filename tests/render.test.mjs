@@ -134,6 +134,15 @@ function closeSheets() {
   document.querySelectorAll('.sheet, .sheet-backdrop').forEach((n) => n.remove());
 }
 
+/* 🆕 2026-12-29: "9 sets not finished" comes first when some sets were finished
+   and others were not. Presses one of its two answers. */
+async function answerSets(what) {
+  const b = [...document.querySelectorAll('.sheet button')].find((x) => x.textContent.trim() === what);
+  ok(Boolean(b), `Finish asks about the sets nobody finished ("${what}")`);
+  if (b) b.click();
+  await settle();
+}
+
 async function saveNow() {
   const save = [...document.querySelectorAll('button')]
     .find((b) => /^Save workout$/.test(b.textContent.trim()));
@@ -6388,14 +6397,14 @@ ok(!data.querySelector('.rep-target'),
   }
   finishBtn().click();
   await settle();
+  await answerSets('Leave out');
   await saveNow();
   const saved = (await store.getSessions()).find((x) => x.workoutId === w.id);
   ok(Boolean(saved), 'the reordered session saves');
   ok(saved && saved.entries.length === 1 && saved.entries[0].exerciseName === 'Zercher Squat',
      '⚠️ and only the exercise anybody actually trained is in it — the empty ones drop at save, '
      + 'exactly as they did before this feature existed');
-  // Finished opened set 2 on set 1's numbers (Tim, 2026-08-24), so it may hold them too.
-  ok(saved && saved.entries[0].sets.every((x) => x.weight === 185),
+  ok(saved && saved.entries[0].sets.length === 1 && saved.entries[0].sets[0].weight === 185,
      '🚨 and the 185 is written under the ZERCHER SQUAT after a reorder, an add and a cancelled '
      + 'delete. This is the assertion Tim\'s "keep the information tied to that exercise" comes '
      + 'down to');
@@ -6516,6 +6525,7 @@ ok(!data.querySelector('.rep-target'),
   await settle();
   [...s.querySelectorAll('button')].find((b) => /Finish workout/.test(b.textContent)).click();
   await settle();
+  await answerSets('Count them');
   await saveNow();
   const saved = (await store.getSessions()).find((x) => x.workoutId === w.id);
   ok(Boolean(saved) && saved.entries[0].sets.length === 3,

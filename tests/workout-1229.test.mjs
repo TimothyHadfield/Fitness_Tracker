@@ -339,5 +339,149 @@ await group('note', async () => {
   }
 });
 
+/* ---- B: the sets nobody finished, asked about once. Seen failing on 75f47d6. ---- */
+const askSheet = () => [...document.querySelectorAll('.sheet')].find((s) => /not finished/.test(s.textContent));
+const answer = async (what, person = 0) => {
+  const s = askSheet();
+  if (!s) return ok(false, `B. the question is asked (${what})`);
+  await press([...s.querySelectorAll('button')].filter((b) => b.textContent.trim() === what)[person]);
+};
+const finishWorkout = async () => {
+  await openExercises();
+  await press([...document.querySelectorAll('.sheet button')].find((b) => /^Finish workout/.test(b.textContent.trim())));
+};
+const onSaveScreen = () => /Save workout/.test(text('.topbar h1'));
+const statSets = () => Number([...app.querySelectorAll('.save-stat')].filter((s) => /Sets/.test(s.textContent)).map((s) => s.querySelector('.save-stat-value').textContent)[0]);
+/** Tap Save; what reached the store, mine and each guest's, and the raw rows. */
+async function save() {
+  const had = new Set((await store.getSessions()).map((s) => s.id));
+  const hadG = new Set((await store.getGuestSessions()).map((s) => s.id));
+  const shown = statSets();
+  await press(btn(app, /^Save workout/));
+  await settle(12);
+  const mine = (await store.getSessions()).filter((s) => !had.has(s.id));
+  const theirs = (await store.getGuestSessions()).filter((s) => !hadG.has(s.id));
+  const n = (r) => r.reduce((k, s) => k + s.entries.reduce((m, e) => m + e.sets.length, 0), 0);
+  return { shown, mine: n(mine), theirs: n(theirs), rows: [...mine, ...theirs] };
+}
+/** 7 of 16 done: all four of the first, three of the second. */
+const seven = (d) => {
+  d.entries[0].sets = d.entries[0].sets.map(() => did(185));
+  d.entries[1].sets = d.entries[1].sets.map((s, i) => (i < 3 ? did(115) : s));
+};
+const FOUR = [BENCH, OHP, LAT, INCL];
+const flags = (r) => r.rows.flatMap((s) => s.entries.flatMap((e) => e.sets)).filter((s) => 'done' in s || 'reopened' in s || 'touched' in s || 'skipped' in s).length;
+
+for (const [what, want] of [['Leave out', 7], ['Count them', 16]]) {
+  await group('B', async () => {
+    await open(FOUR, { edit: (d) => { seven(d); d.entries[2].sets[0].touched = true; } });
+    await finishWorkout();
+    ok(askSheet() && /9 sets not finished/.test(askSheet().textContent) && !onSaveScreen(), `B. 7 of 16 done: "9 sets not finished" is asked first (${sheetText().slice(0, 90)})`);
+    ok(askSheet() && /1 typed in/.test(askSheet().textContent), 'B. ... and says one has typed numbers');
+    await answer(what);
+    ok(onSaveScreen() && !/not opened/.test(app.textContent), `B. ${what}: on to the save screen, with no second line about it`);
+    ok(draft().entries.flatMap((e) => e.sets).length === 16, `B. ${what}: the draft still holds all 16`);
+    const r = await save();
+    ok(r.mine === want && r.shown === want, `B. ${what}: ${want} saved (shown ${r.shown}, stored ${r.mine})`);
+    ok(flags(r) === 0, `B. ${what}: nothing but numbers is stored`);
+  });
+}
+await group('B', async () => {
+  await open(FOUR);
+  await finishWorkout();
+  ok(!askSheet() && onSaveScreen() && /not opened — saved as last time/.test(app.textContent), 'B. nothing marked finished: no question, today’s line');
+  const r = await save();
+  ok(r.mine === 16, `B. ... and all 16 saved (${r.mine})`);
+  await open(FOUR, { edit: (d) => { for (const e of d.entries) e.sets = e.sets.map(() => did(100)); } });
+  await finishWorkout();
+  ok(!askSheet() && onSaveScreen(), 'B. everything finished: no question');
+});
+await group('B', async () => {
+  // Closing the sheet, and coming back to the workout, both ask again.
+  await open(FOUR, { edit: seven });
+  await finishWorkout();
+  await press(document.querySelector('.sheet [aria-label="Close"]'));
+  ok(!onSaveScreen() && app.querySelector('.set-list') && !draft().unfinished, 'B. closing it goes back to the workout');
+  await finishWorkout();
+  await answer('Leave out');
+  await press(app.querySelector('.topbar button'));
+  ok(app.querySelector('.set-list') && !draft().unfinished, 'B. going back to the workout clears the answer');
+  await finishWorkout();
+  ok(Boolean(askSheet()), 'B. and the next Finish asks again');
+});
+await group('B', async () => {
+  // Blank sets and the app's own guesses never count, so never get asked about.
+  await open([BENCH, OHP], { edit: (d) => {
+    d.entries[0].sets = d.entries[0].sets.map(() => did(185));
+    d.entries[1].sets = [{ weight: 0, reps: 0 }, { weight: 95, reps: 5, prefilled: true }, { weight: 115, reps: 5, skipped: true }];
+  } });
+  await finishWorkout();
+  ok(!askSheet() && onSaveScreen(), 'B. blank, guessed and skipped sets raise no question');
+});
+await group('B', async () => {
+  // Edit on a finished set takes its mark off; it is still a set that was done.
+  await open([BENCH, OHP], { edit: (d) => { d.entries[0].sets = d.entries[0].sets.map((s, i) => (i < 2 ? did(185) : s)); d.entries[0].active = 2; } });
+  await press(btn(rows()[0], /^Edit/));
+  await finishWorkout();
+  ok(askSheet() && /6 sets not finished/.test(askSheet().textContent), `B. a set reopened with Edit is not "not finished" (${sheetText().slice(0, 60)})`);
+  await answer('Leave out');
+  const r = await save();
+  ok(r.mine === 2, `B. ... and is saved with "Leave out" (${r.mine})`);
+  ok(flags(r) === 0, 'B. ... with no trace of the mark');
+});
+await group('B', async () => {
+  // A drop set halfway: the top set and one drop row, never marked done.
+  await open([{ id: BENCH, more: { setType: 'drop', minis: 2 } }], { edit: (d) => {
+    d.entries[0].sets[0] = did(185);
+    d.entries[0].sets[1] = { weight: 185, reps: 5, touched: true, minis: [{ weight: 135, reps: 6, touched: true }] };
+  } });
+  await finishWorkout();
+  await answer('Leave out');
+  const r = await save();
+  ok(r.mine === 2 && r.rows[0].entries[0].sets[1].minis.length === 1, `B. a half-finished drop set is kept (${r.mine})`);
+});
+await group('B', async () => {
+  // A superset with one half never finished: no lone half claims to be one.
+  await open([{ id: BENCH, more: { group: 1 } }, { id: OHP, more: { group: 1 } }], { edit: (d) => { d.entries[0].sets = d.entries[0].sets.map(() => did(185)); } });
+  await finishWorkout();
+  await answer('Leave out');
+  const r = await save();
+  ok(r.mine === 4 && r.rows[0].entries.length === 1 && r.rows[0].entries[0].group == null, `B. a superset with one half left out saves the other as a plain lift (${r.mine})`);
+});
+for (const [mine, sams, want] of [['Leave out', 'Count them', [2, 8]], ['Count them', 'Leave out', [8, 1]]]) {
+  await group('B', async () => {
+    await open([BENCH, OHP], { guests: ['Sam'], edit: (d) => {
+      d.entries[0].sets[0] = did(185); d.entries[0].sets[1] = did(185); d.others[0].entries[0].sets[0] = did(95);
+    } });
+    await finishWorkout();
+    ok(askSheet() && /13 sets not finished/.test(askSheet().textContent) && /You · 6 sets/.test(askSheet().textContent) && /Sam · 7 sets/.test(askSheet().textContent), `B. two people: a number each (${sheetText().slice(0, 110)})`);
+    await answer(mine, 0);
+    ok(Boolean(askSheet()) && !onSaveScreen(), 'B. ... it waits for the second answer');
+    await answer(sams, 1);
+    const r = await save();
+    ok(r.mine === want[0] && r.theirs === want[1] && r.shown === want[0] + want[1], `B. ... mine "${mine}", Sam's "${sams}": ${r.mine} and ${r.theirs} saved`);
+  });
+}
+await group('B', async () => {
+  // You are sitting out: your old numbers are nobody's business.
+  await open([BENCH], { guests: ['Sam'], edit: (d) => { d.ownerOut = true; d.others[0].entries[0].sets[0] = did(95); } });
+  await finishWorkout();
+  ok(askSheet() && /3 sets not finished/.test(askSheet().textContent) && !/You ·/.test(askSheet().textContent), `B. somebody sitting out is not asked about (${sheetText().slice(0, 80)})`);
+});
+await group('B', async () => {
+  // A save that fails keeps the whole draft, answer or not.
+  await open(FOUR, { edit: seven });
+  await finishWorkout();
+  await answer('Leave out');
+  const real = store.saveSession;
+  store.saveSession = async () => { throw new Error('storage full'); };
+  await press(btn(app, /^Save workout/));
+  await settle(8);
+  store.saveSession = real;
+  ok(draft() && draft().entries.flatMap((e) => e.sets).length === 16, 'B. a failed save leaves all 16 sets in the draft');
+  const r = await save();
+  ok(r.mine === 7, `B. ... and the retry saves the 7 (${r.mine})`);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

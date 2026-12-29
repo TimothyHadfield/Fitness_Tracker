@@ -90,10 +90,19 @@ await group('B', async () => {
   let n = mount(await SessionView(legs.id));
   ok(D.loadDraft() && D.loadDraft().workoutId === push.id, 'B. opening another workout keeps the unsaved one');
   ok(/Push was never saved/.test(n.textContent) && /\d sets?\b/.test(n.textContent), 'B. ... and says which');
-  // "N sets" must be what Save stores: 2 finished + 1 left at last time's numbers;
-  // the never-opened exercise is left out.
-  const said = (t) => Number((t.match(/(\d+) sets?\b/) || [])[1]);
+  // 🔄 2026-12-29: 2 finished, 1 left at last time's numbers, 1 exercise never
+  // opened. Until the question is answered both places say "2 of 4 sets done";
+  // the answer decides what Save stores, and wins over "not opened — left out".
+  const said = (t) => (t.match(/\d+ of \d+ sets? done/) || [])[0];
   const onScreen = said(n.textContent);
+  const ask = () => [...document.querySelectorAll('.sheet')].find((s) => /not finished/.test(s.textContent));
+  const answer = async (what) => {
+    for (let i = 0; ask() && i < 3; i++) {
+      const b = [...ask().querySelectorAll('button')].filter((x) => x.textContent.trim() === what && x.getAttribute('aria-pressed') === 'false')[0];
+      if (!b) break;
+      b.click(); await wait(60);
+    }
+  };
   n = mount(await SessionView(push.id));
   ok(/was never saved/.test(n.textContent), 'B. opening the same workout asks too');
   mount(await RecordChooserView());
@@ -104,8 +113,14 @@ await group('B', async () => {
   n = mount(await SessionView(push.id));
   ok(/Save workout/.test(n.textContent), 'B. Save opens the save screen');
   const before = (await store.getSessions()).length;
-  ok(/1 not opened — left out/.test(n.textContent), 'B. an exercise never opened starts left out');
+  await wait(120);
+  ok(ask() && /2 sets not finished/.test(ask().textContent), 'B. it asks about the 2 nobody finished, on this way in too');
   btn(n, /^Save workout/).click();
+  await wait(60);
+  ok((await store.getSessions()).length === before && D.loadDraft(), 'B. Save writes nothing before the answer');
+  document.querySelectorAll('.sheet-backdrop').forEach((s, i) => { if (i) s.remove(); });
+  await answer('Leave out');
+  btn(app, /^Save workout/).click();
   await wait(150);
   const rows = await store.getSessions();
   const row = rows.find((s) => s.workoutName === 'Push');
@@ -113,23 +128,26 @@ await group('B', async () => {
   ok(row && row.entries[0].sets[0].weight === 185 && row.entries[0].sets[1].reps === 4, 'B. with its sets');
   ok(row && Math.round((Date.parse(row.finishedAt) - Date.parse(row.startedAt)) / 60000) === 50, 'B. duration (50 min) ends when it was last worked on');
   const stored = row ? row.entries.reduce((k, e) => k + e.sets.length, 0) : -1;
-  ok(stored === 3, `B. Save stores 3 sets, as before (${stored})`);
-  ok(onRow === stored, `B. the Record row says what Save stores (${onRow} / ${stored})`);
-  ok(onScreen === stored, `B. so does the "never saved" screen (${onScreen} / ${stored})`);
+  ok(stored === 2, `B. "Leave out" stores the 2 finished (${stored})`);
+  ok(onRow === '2 of 4 sets done', `B. the Record row says how far it got (${onRow})`);
+  ok(onScreen === onRow, `B. so does the "never saved" screen (${onScreen})`);
   ok(!D.loadDraft(), 'B. and the draft is gone');
-  // A joint workout, with "You" sitting out, the last exercise shown unopened, and "Keep" chosen.
-  for (const [name, over] of [
-    ['joint', { guestNames: ['Rae'], personMeta: { Rae: {} } }],
-    ['joint, you sitting out', { guestNames: ['Rae'], personMeta: { Rae: {} }, ownerOut: true }],
-    ['kept', { leaveOutUnopened: false }],
+  // A joint workout, with "You" sitting out, "Keep" chosen before, and each answer.
+  for (const [name, over, what, want] of [
+    ['joint, left out', { guestNames: ['Rae'], personMeta: { Rae: {} } }, 'Leave out', 4],
+    ['joint, counted', { guestNames: ['Rae'], personMeta: { Rae: {} } }, 'Count them', 8],
+    ['joint, you sitting out', { guestNames: ['Rae'], personMeta: { Rae: {} }, ownerOut: true }, 'Leave out', 2],
+    ['kept, then left out', { leaveOutUnopened: false }, 'Leave out', 2],
+    ['counted, unopened too', {}, 'Count them', 4],
   ]) {
     const d = { ...JSON.parse(JSON.stringify(asWas)), ...over };
     if (over.guestNames) d.others = [{ name: 'Rae', index: 0, entries: JSON.parse(JSON.stringify(asWas.entries)) }];
     D.saveDraft(d);
-    mount(await RecordChooserView());
-    const says = said(app.querySelector('.section-label + .list .row-sub').textContent);
     btn(mount(await SessionView(legs.id)), /^Save Push/).click();
-    const shown = mount(await SessionView(push.id)).querySelectorAll('.save-stat-value');
+    mount(await SessionView(push.id));
+    await wait(120);
+    await answer(what);
+    const shown = app.querySelectorAll('.save-stat-value');
     const ids = new Set((await store.getSessions()).map((s) => s.id));
     const guestIds = new Set((await store.getGuestSessions()).map((s) => s.id));
     btn(app, /^Save workout/).click();
@@ -137,8 +155,8 @@ await group('B', async () => {
     const all = [...(await store.getSessions()).filter((s) => !ids.has(s.id)),
       ...(await store.getGuestSessions()).filter((s) => !guestIds.has(s.id))];
     const kept = all.reduce((k, s) => k + s.entries.reduce((m, e) => m + e.sets.length, 0), 0);
-    ok(kept > 0 && says === kept && [...shown].some((x) => x.textContent === String(kept)),
-      `B. ${name}: the row says what is stored (${says} / ${kept})`);
+    ok(kept === want && [...shown].some((x) => x.textContent === String(kept)),
+      `B. ${name}: the screen says what is stored (${kept})`);
     D.clearDraft();
   }
   ok(D.staleDraft && (D.saveDraft(old()), D.loadDraft().lastAt > 0), 'B. every save stamps lastAt');
@@ -186,8 +204,11 @@ await group('E', async () => {
   await wait(50);
   // "Save Push first" on another workout's screen opens Push's save screen.
   btn(mount(await SessionView(legs.id)), /^Save Push/).click();
-  const root = mount(await SessionView(push.id));
+  mount(await SessionView(push.id));
   location.hash = `#/session/${push.id}`;
+  await wait(120);
+  btn(document.querySelector('.sheet'), /^Count them/).click();
+  const root = app;
   btn(root, /^Save workout/).click();
   await wait(10);
   ok(btn(root, /^Discard workout/).disabled === true, 'E. Discard is off while the save is going out');
