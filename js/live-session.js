@@ -24,7 +24,7 @@
 // alike, and nothing is ever underneath it.
 
 import { el, icon, fmtTime, confirmSheet, refreshRoute, requestRise } from './ui.js';
-import { liveDraft, clearDraft, draftRecordedSets, activeSeconds } from './session-draft.js';
+import { liveDraft, clearDraft, workedSets, doneWords, allEntries, activeSeconds } from './session-draft.js';
 import { stepsFor } from './set-types.js';
 
 /**
@@ -134,11 +134,12 @@ export function liveSessionBar({ route, today, now = Date.now() }) {
     class: 'mini-del',
     'aria-label': `Discard ${draft.workoutName || 'this workout'}`,
     onClick: () => {
-      const lost = draftRecordedSets(draft);
-      if (!lost) { clearDraft(); refreshRoute(); return; }
+      // 🔄 2026-12-29: sets somebody finished or typed, anybody's — last time's
+      // untouched numbers are not work, and used to be called "recorded".
+      if (!workedSets(draft)) { clearDraft(); refreshRoute(); return; }
       confirmSheet({
         title: `Discard ${draft.workoutName || 'this workout'}?`,
-        message: `${lost} recorded set${lost === 1 ? '' : 's'} will be deleted. This cannot be undone.`,
+        message: `${doneWords(allEntries(draft))}. Everything in it will be deleted. This cannot be undone.`,
         confirmLabel: 'Discard',
         danger: true,
         // ⚠️ `refreshRoute`, so the screen behind the bar redraws without it and

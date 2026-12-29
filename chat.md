@@ -380,6 +380,22 @@ Asked · Decided · Built · Verified how · Open.
 - **Open:** rules NOT deployed (manager) · the 7 pre-existing FAILs on HEAD need a look · wording
   of the new lines is Tim's to change · OneDrive-locked `.git/worktrees/*-base` for the sweep.
 
+## 2026-12-29 · 3D exercise figures, batch 1 (builder, branch exercise-3d)
+- **Asked:** *"that talktofit app is pretty cool. Is there any way we could apply that to our fitness
+  app?"* → *"alright Start adding the Talktofit designs to the Fitness app now."* → *"I'm not sure why
+  we're only doing 20-24 common lifts. Why shouldn't we do all of them that they designed?"*
+- **Built:** 27 lifts (lying leg curl dropped: its roller never reaches the ankles), each looked at as rendered sheets (both bodies, every mistake). Name → full
+  screen figure, Correct form | Mistakes, play/pause, drag to turn. Muscles in the accent colour,
+  mistakes in the danger colour. Body follows the profile's sex, male when unset. 25.3 MB in the repo.
+- **Decided (defaults Tim can change):** a small play mark after a tappable name · mistakes seen half
+  as close as upstream (its camera cut the head off on a phone) · "Licenses" row in Account.
+- **Verified how:** `tests/exercise-3d`; headless WebKit and Chromium in demo mode at 320, 375,
+  393×659 and 1280×720, dark and light, in the live runner; nothing 3D requested before a tap;
+  offline after a first open; reduced motion; no WebGL.
+- **Batch 2, same day:** every exercise of ours with a true match: 230 (227 figures), 111.7 MB in the repo.
+  Checked as rendered sheets by four helpers; 18 looked at again in motion in the real viewer, both bodies.
+- **Open:** a real iPhone's speed · the left-out lists and the armpit flaw are in `docs/exercise-3d.md`.
+
 ## 2026-12-29 · Wrong numbers and broken file imports (builder, branch numbers-1229)
 - **Asked:** Tim: *"I think we can improve our fitness app a lot. There's some issues with usability,
   calculations, design, and other things"*. This slice: the 8 wrong results two reviewers found, and

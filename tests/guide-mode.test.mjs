@@ -468,8 +468,9 @@ if (!toggle()) {
   ok(bars.length === 1 && !bars[0].hidden, 'the guide draws the big bar');
   ok(app().querySelectorAll('.guide svg.plate-draw').length === 0, 'and the small in-stepper drawing is not there too');
   // (The icons on buttons don't count — Back / Next, the steppers, and since
-  // 2026-09-27 Swap / + Set in the top strip.)
-  ok(app().querySelectorAll('.guide svg').length - app().querySelectorAll('.guide .btn svg, .guide .step-btn svg, .guide .guide-act svg').length === 1,
+  // 2026-09-27 Swap / + Set in the top strip, and since 2026-12-29 the play
+  // mark on a name that opens its 3D figure.)
+  ok(app().querySelectorAll('.guide svg').length - app().querySelectorAll('.guide .btn svg, .guide .step-btn svg, .guide .guide-act svg, .guide .ex-label-3d svg').length === 1,
      'exactly one drawing in the guide');
   ok(bars[0].getAttribute('aria-label') === 'bar + 45 each side', `its label is the plate sentence ("${bars[0].getAttribute('aria-label')}")`);
   app().querySelectorAll('.guide .step-btn')[1].dispatchEvent(new window.Event('pointerdown', { cancelable: true }));

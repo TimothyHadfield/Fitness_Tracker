@@ -1014,6 +1014,13 @@ async function personalSections({ mode }) {
       }),
     ),
 
+    /* The 3D figures are MIT: their notice has to be reachable. ⚠️ A NEW TAB: in
+     * the installed iPhone app a plain link would leave no way back. */
+    el('a', { class: 'row', href: 'exercise-3d/LICENSES.txt', target: '_blank', rel: 'noopener' },
+      el('div', { class: 'row-main' }, el('div', { class: 'row-title', text: 'Licenses' })),
+      el('span', { class: 'row-chev' }, chevron()),
+    ),
+
     /* ⚠️ ABOVE "Delete all data" AND BELOW EVERYTHING ELSE, which is a placement
      * rather than an accident. It has to be findable — a feedback channel nobody
      * sees collects nothing — and it must not sit next to the irreversible
