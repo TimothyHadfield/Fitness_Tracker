@@ -76,3 +76,24 @@ mini bar reads the same); the save screen's **Duration is an editable minutes bo
   the slot; the demo reads eleven Novice + one Intermediate; a lifter whose only work is long sets sees
   "Nothing to rank yet" and no figure; a neck panel runs 70 words against the 40-word cap; `.body-wrap`
   letterboxes the two figures differently on a phone.
+
+## Status blocks moved here 2026-12-29 (unchanged)
+
+**Lead batch 2026-10-17 (`tests/lead-1017.test.mjs`, 26 checks, all seen failing on d25fab3):**
+import "Time" beside Date+Weight is the time of day, not a duration · an import never replaces a
+weigh-in already on that day (`planImport(..., { keepSameDay: true })`, line "yours is kept") ·
+Goals → Programs that fit reads `rating.weeks` (new field on `rateProgramme()`; Bumstead copies
+read ~14 % high) · compare's `isRecorded` ignores `done:true` · wake-lock release rejection caught ·
+`localDayOf()` (store.js) for the notes inbox and invite "Made …" days · program/workout editor
+saves toast on failure · `.just-for` dashed edge uses `--rule` (was undefined `--line`; a test now
+fails on any undefined CSS var) · **sw.js: after a deploy every shell file is refreshed
+(`refreshShell()`), and Refresh waits for `'reload-ready'` (4 s cap)** so a reload can't run new
+app.js beside an old lazy screen. Still open from the sweep (low): `listReactions()` uncapped.
+
+**Visual bug fixes 2026-10-17 (branch fix-visuals, css/app.css + views-social.js `withDot`):** profile
+tile ? sits after its word (was 9px over "shared"/"Friends"; on a phone "shared ?" wraps as one) ·
+`.me-stat.is-off` dims only the dash · laptop Bars rows content-sized (`grid-auto-rows: max-content`:
+names sat 5px into the bar above; now 17px gap, list scrolls inside) and no 2px pane scroll ·
+laptop friend profile: head at top, calendar spans rows 1–12 (bests 241 not 478) · Settings chip
+labels never shrink under their word (<380px the chips wrap) · Choose a goal: refused rows keep the
+chevron's 17px · feed "235 × 8" on the name's baseline. Measured headless WebKit, before/after.

@@ -266,11 +266,38 @@ export function liveDraft(today, now = Date.now()) {
  * workout that was only opened has nothing of anybody's in it.
  */
 export function workedSets(d) {
-  const worked = (s, fields) => Boolean(s && setIsRecorded(s, fields)
-    && (s.done || s.locked || s.touched || minisOf(s).some((m) => m && (m.done || m.touched))));
-  const walk = (entries) => (entries || []).reduce((n, e) => n + ((e && e.sets) || []).filter((s) => worked(s, e.fields || [])).length, 0);
   if (!d) return 0;
-  return walk(d.entries) + (d.others || []).reduce((n, o) => n + walk(o.entries), 0);
+  return workedIn(d.entries) + (d.others || []).reduce((n, o) => n + workedIn(o.entries), 0);
+}
+
+const isWorked = (s, fields) => Boolean(s && setIsRecorded(s, fields)
+  && (s.done || s.locked || s.touched || minisOf(s).some((m) => m && (m.done || m.touched))));
+
+/** The same count over one list of entries. */
+export function workedIn(entries) {
+  return (entries || []).reduce((n, e) => n
+    + ((e && e.sets) || []).filter((s) => isWorked(s, e.fields || [])).length, 0);
+}
+
+/**
+ * 🆕 2026-12-29: "1 of 3 sets done" — what every message about an open workout
+ * says, in place of "N sets recorded", which counted last time's untouched
+ * numbers. A set with numbers typed but not Finished is named beside it, since
+ * it is work too. `entries` may be several people's lists run together.
+ * ⚠️ WORDS ONLY. Whether to ask before deleting is `workedSets()`/`workedIn()`.
+ */
+export function doneWords(entries) {
+  const sets = (entries || []).flatMap((e) => (e && e.sets) || []);
+  const done = sets.filter((s) => s && (s.done || s.locked)).length;
+  const typed = workedIn(entries) - (entries || []).reduce((n, e) => n
+    + ((e && e.sets) || []).filter((s) => s && (s.done || s.locked) && isWorked(s, e.fields || [])).length, 0);
+  return `${done} of ${sets.length} set${sets.length === 1 ? '' : 's'} done`
+    + (typed > 0 ? `, ${typed} typed in` : '');
+}
+
+/** Everybody's entries in one list, for `doneWords()`. */
+export function allEntries(d) {
+  return d ? [...(d.entries || []), ...(d.others || []).flatMap((o) => o.entries || [])] : [];
 }
 
 /**
@@ -421,12 +448,13 @@ export function draftRecordedSets(d) {
  * their first entry of that exercise with a set left, because a "Just for"
  * edit can leave the lists different shapes. Warm-ups live in `entry.warmups`,
  * never in `sets`, so they can never be "the next set". `locked` is a
- * pre-2026-09-23 draft's word for `done`.
+ * pre-2026-09-23 draft's word for `done`. A set Skip passed over is behind
+ * them, never their next one (2026-12-29).
  */
 export function nextPersonTurn(people, from, exerciseId, entryIndex) {
   const n = (people || []).length;
   const openSet = (e) => (e && e.exerciseId === exerciseId && Array.isArray(e.sets)
-    ? e.sets.findIndex((s) => !(s && (s.done || s.locked)))
+    ? e.sets.findIndex((s) => !(s && (s.done || s.locked || s.skipped)))
     : -1);
   for (let k = 1; k < n; k++) {
     const pos = (from + k) % n;

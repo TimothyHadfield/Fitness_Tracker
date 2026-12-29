@@ -31,6 +31,39 @@
 
 const VERSION = 'v1';
 const CACHE = `fitness-tracker-${VERSION}`;
+
+// 🆕 THE 3D FIGURES (2026-12-29) have a cache of their own. ⚠️ NEVER in SHELL:
+// that is tens of MB, and a figure is fetched only when its name is tapped.
+// Each address carries the file's hash (?v=, js/exercise-3d-data.js), so
+// cache-first can never serve a stale one, and a figure seen once works with no
+// signal. ⚠️ The name does not start with `fitness-tracker-`, so activate's
+// clean-up leaves it alone.
+const CACHE_3D = 'exercise-3d-v1';
+// The oldest lifts go first past this many (about 60 MB). The player, the
+// bodies and the skins are in every figure, so they are never let go.
+const MAX_3D = 200;
+const KEEP_3D = /\/exercise-3d\/(player\.js|rigs\/|skins\/)/;
+
+async function figureFile(e, url) {
+  const key = `${url.origin}${url.pathname}?v=${url.searchParams.get('v')}`;
+  const cache = await caches.open(CACHE_3D).catch(() => null);
+  const hit = cache && await cache.match(key).catch(() => null);
+  if (hit) return hit;
+  const res = await fetch(e.request);
+  if (cache && res && res.ok && res.type === 'basic') {
+    const copy = res.clone();
+    // The figure never waits for this, and a full phone is not an error.
+    e.waitUntil((async () => {
+      await cache.put(key, copy);
+      const keys = (await cache.keys()).map((r) => r.url);
+      const same = keys.filter((k) => k !== key && k.split('?')[0] === url.origin + url.pathname);
+      const lifts = keys.filter((k) => !KEEP_3D.test(k) && !same.includes(k));
+      const old = lifts.slice(0, Math.max(0, lifts.length - MAX_3D));
+      await Promise.all([...same, ...old].map((k) => cache.delete(k)));
+    })().catch(() => {}));
+  }
+  return res;
+}
 // How long a page load waits for the network before the cached app is served
 // instead (see the navigation branch of the fetch handler).
 const NAV_WAIT_MS = 2000;
@@ -72,6 +105,9 @@ const SHELL = [
   './js/research-topics.js',
   './js/exercise-families.js',
   './js/exercise-images.js',
+  './js/exercise-moves.js',
+  './js/exercise-3d.js',
+  './js/exercise-3d-data.js',
   './js/views-import.js',
   './js/firebase-backend.js',
   './js/firebase-config.js',
@@ -209,7 +245,7 @@ self.addEventListener('message', (e) => {
   // Escape hatch. If a future version of this file ever ships broken, the page
   // can tell it to stand down rather than the install being stuck forever.
   if (e.data === 'unregister') {
-    self.registration.unregister().then(() => caches.delete(CACHE));
+    self.registration.unregister().then(() => Promise.all([caches.delete(CACHE), caches.delete(CACHE_3D)]));
   }
   // The page asking on boot, because the update may have been spotted before
   // it was listening. See the note on `sawUpdate`.
@@ -324,6 +360,11 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== self.location.origin) return;   // Firestore, googleapis
+
+  if (url.pathname.includes('/exercise-3d/') && url.searchParams.has('v')) {
+    e.respondWith(figureFile(e, url));
+    return;
+  }
 
   // The app is a hash router, so every navigation is the same document. Prefer
   // the network so a deploy lands promptly, and fall back to the shell — that

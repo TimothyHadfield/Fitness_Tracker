@@ -126,7 +126,7 @@ const daysAgo = (n) => localISO(new Date(ty, tm - 1, td - n));
   ok(stats[2] === '1', `and one exercise, not one per person (${stats.join(' / ')})`);
   findBtn(/Discard workout/).click();
   await settle();
-  ok(/3 recorded sets will be deleted/.test(lastSheet().textContent),
+  ok(/0 of 4 sets done\. Everything in it will be deleted/.test(lastSheet().textContent),
      `🚨 the discard warning names every set clearDraft() deletes (${lastSheet().textContent.slice(0, 80)})`);
   [...lastSheet().querySelectorAll('button')].find((b) => /^Cancel$/.test(b.textContent)).click();
   await settle();
