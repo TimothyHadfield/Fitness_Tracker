@@ -18,7 +18,10 @@ const { BUILT_IN_EXERCISES } = await import('../js/exercises.js');
 const { ownBestSet } = await import('../js/exercise-estimate.js');
 const { suggestProgression } = await import('../js/progression.js');
 const { holdTypos } = await import('../js/personal-bests.js');
-const { e1rm } = await import('../js/e1rm.js');
+const E1 = await import('../js/e1rm.js');
+const { e1rm } = E1;
+// Set against set is its own question since the light-weight curve (e1rm.js).
+const setDifficulty = E1.setDifficulty || e1rm;
 const units = await import('../js/units.js');
 const S = await import('../js/store.js');
 
@@ -64,7 +67,11 @@ is(pick(BENCH, [[185, 5, 40, 'b'], [175, 5, 3]]), '185x5', 'and a newer set that
 is(pick(BENCH, [[75, 5, 20], [70, 12, 5]]), '70x12', 'bench 75x5, then 70x12: the twelve counts');
 is(pick('Back Squat', [[115, 5, 20], [105, 12, 5]]), '105x12', 'squat 115x5, then 105x12');
 is(pick('Leg Press', [[300, 6, 20], [270, 15, 5]]), '270x15', 'leg press 300x6, then 270x15');
-is(pick('Dumbbell Curl', [[30, 6, 20], [25, 12, 5]]), '25x12', 'curl 30x6 a hand, then 25x12');
+// 25x12 was the example until the light-weight curve changed the same day: the
+// two maxes are 39.8 and 41.0 now, twelve is a rep over the expected 11, and the
+// 30x6 rightly stays.
+is(pick('Dumbbell Curl', [[30, 6, 20], [25, 15, 5]]), '25x15', 'curl 30x6 a hand, then 25x15');
+is(pick('Dumbbell Curl', [[30, 6, 20], [25, 12, 5]]), '30x6', 'but 25x12 is about what a 30x6 already predicts');
 is(pick(BENCH, [[70, 12, 20], [75, 5, 5]]), '75x5', 'the other way round, the newer low-rep set still leads');
 is(pick(BENCH, [[75, 5, 20], [70, 8, 5], [65, 9, 4]]), '70x8',
   'a long set inside what the max already predicts does not take over');
@@ -138,13 +145,13 @@ const show = (seen) => seen.map((s) => `${s.weight}x${s.reps}`).join(' ');
           if (s.reps > 20) past++;
           if (s.weight > w) {
             steps++;
-            if (s.bigStep && e1rm(s.weight, s.reps) > e1rm(w, r) + 1e-9) harder++;
+            if (s.bigStep && setDifficulty(s.weight, s.reps) > setDifficulty(w, r) + 1e-9) harder++;
           }
           const once = suggestProgression({ history: [day(w, r)], exercise: e, step: 5, range });
           if (once.weight > w) early++;
           if (s.weight === w && s.reps > r) {
             let reach = false;
-            for (let k = r + 1; k <= 20; k++) if (e1rm(w + 5, range[0]) <= e1rm(w, k)) reach = true;
+            for (let k = r + 1; k <= 20; k++) if (setDifficulty(w + 5, range[0]) <= setDifficulty(w, k)) reach = true;
             if (!reach) deadEnd++;
           }
         }

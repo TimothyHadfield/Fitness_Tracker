@@ -221,6 +221,26 @@ Lives in `js/e1rm.js` (pure maths, no DOM) with the series work in `js/store.js`
 - Real bug caught while testing: `Number(null)` is `0`, so a null rep count clamped up to 1 and a
   missing default target silently became "1 rep" instead of falling back. `clampReps` now type-guards.
 
+### 1.7 Light weights against maxes that were really lifted 🟡 (added 2026-12-29)
+
+**[Resistance exercise performance variability at submaximal intensities, *Clin Interv Aging* 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC3900316/)**:
+48 people, 1RM lifted, then mean reps to failure at 60 % and 80 % of it. "k" is what those reps imply.
+
+| Lift | Load | Reps | k measured | k before | Max read before | With the floor at 12 |
+|---|---|---|---|---|---|---|
+| Curl, young women | 16.4 / 12.3 kg | 6.5 / 13.0 | 17.0 / 12.4 | 10.3 / 8.9 | +13 / +15 % | +8 / +1 % |
+| Curl, older women | 11.2 / 8.4 kg | 8.9 / 16.1 | 23.2 / 15.1 | 8.5 / 7.2 | +34 / +44 % | +19 / +10 % |
+| Curl, young men | 32.8 / 24.6 kg | 6.1 / 12.9 | 16.0 / 12.3 | 13.4 / 12.1 | +4 / +1 % | same |
+| Curl, older men | 20.8 / 15.6 kg | 6.1 / 14.3 | 16.0 / 13.5 | 11.4 / 10.0 | +8 / +14 % | +7 / +5 % |
+| Leg extension, older women | 23.5 / 17.6 kg | 7.9 / 11.1 | 20.7 / 10.7 | 11.9 / 10.6 | +15 / 0 % | +14 / −4 % |
+
+Average over the ten: **+15 % before, +6 % now, Epley −7 %.** `K_FLOOR` went from 4.58 to **12**, where
+the fit already is at 24 kg, so nothing from 53 lb up moves. A floor of 14 averages +2 % but would lower
+work up to 80 lb. ⚠️ One study, EZ bar and machine, no dumbbells and no lateral raise; group means, not
+people. `setDifficulty()` keeps the fitted curve for "is this next step harder?", which is what it was
+fitted on. Charts (`normalizeWeight()`) use it too when restating a set at MORE reps, so §1.5's worked
+example keeps its values at ten reps (its 25×10 max was 43.9, now 38.5); at fewer reps they follow the max.
+
 ---
 
 ## 2. The reps ↔ %1RM relationship

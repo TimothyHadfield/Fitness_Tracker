@@ -13,7 +13,8 @@
 // vary with the weight lifted instead of being fixed:
 //
 //   1RM  = w * (1 + (r - 1)^0.85 / k(w))
-//   k(w) = -2.55 + 4.58 * ln(w)              w in KILOGRAMS
+//   k(w) = -2.55 + 4.58 * ln(w)              w in KILOGRAMS, never under 12
+//                                            (K_FLOOR below, 2026-12-29)
 //
 // Why weight-dependent: the reps<->%1RM curve genuinely differs by exercise
 // (Nuzzo et al. 2024 found exercise type is the ONLY meaningful moderator —
@@ -38,16 +39,46 @@ const B = 4.58;       // k slope on ln(weight)
 
 export const LB_PER_KG = 2.2046226218;
 
-// k is floored at B rather than the paper's 0.5. Below k = B the published
-// curve is DECREASING in weight — a heavier lift would score a lower 1RM,
-// which is nonsense and would break the inverse. The turning point sits at
-// exactly k = B (w ~ 4.74 kg / 10.5 lbs), below which the paper has almost no
-// data anyway. Holding k constant there keeps the curve strictly increasing
-// everywhere, so the inversion below always has a unique answer.
-export const K_FLOOR = B;
+// The fit alone needs a floor at B rather than the paper's 0.5. Below k = B the
+// published curve is DECREASING in weight — a heavier lift would score a lower
+// 1RM, which is nonsense and would break the inverse. The turning point sits at
+// exactly k = B (w ~ 4.74 kg / 10.5 lbs). Holding k constant below any point at
+// or above it keeps the curve strictly increasing everywhere, so the inversion
+// below always has a unique answer.
+const FIT_FLOOR = B;
+
+/* 🔄 2026-12-29 (Tim approved): THE FLOOR IS 12, NOT B, so light weights stop
+ * reading far too strong. 20 × 10 was called a 37 lb max; it is 31 now.
+ *
+ * k falls with the weight typed, for a barbell, cable or machine as much as a
+ * dumbbell. The paper never saw a real max: it was fitted so that sets AGREE
+ * with each other. Against sets taken at 60 % and 80 % of a max that was really
+ * lifted (docs/research.md §1.7: 48 people, arm curls and leg extensions), it
+ * read loads under 35 kg 15 % too strong on average, and 34–44 % for older
+ * women's curls. The k those sets imply runs 11 to 23 there and never 5 to 10.
+ * At 12 the same sets read 6 % strong. A higher floor would fit a little closer
+ * still, but 12 is where the fit already is at 24 kg, so NOTHING FROM 53 LB UP
+ * MOVES AT ALL. */
+export const K_FLOOR = 12;
 
 export function kFactor(weightKg) {
   return Math.max(K_FLOOR, A + B * Math.log(weightKg));
+}
+
+/**
+ * Two sets of one lift, compared: the curve as fitted, with no raised floor.
+ *
+ * ⚠️ NOT A MAX, and nothing may print it as one. "Is 30 × 8 harder than 25 × 12"
+ * is the question the paper was fitted on (300,000 pairs of nearby sets), so its
+ * own k answers it; how far a light set is from one real rep is the question it
+ * never saw, and e1rm() answers that. Used by progression.js and, below, by
+ * normalizeWeight() for the charts.
+ */
+export function setDifficulty(weight, reps) {
+  const w = Number(weight);
+  const r = Number(reps);
+  if (!(w > 0) || !(r >= 1)) return null;
+  return w * (1 + Math.pow(r - 1, ALPHA) / Math.max(FIT_FLOOR, A + B * Math.log(w / LB_PER_KG)));
 }
 
 // Estimated 1RM, in POUNDS. ~~in whatever unit `weight` came in — the
@@ -138,13 +169,31 @@ export function repsForWeight(target, weight) {
 }
 
 // Same lift expressed at a different rep count.
+//
+// 🔄 2026-12-29: the LOWER of the two curves, which only differ under 53 lb.
+// Restated at MORE reps that is the fitted one, so those points did not move
+// with K_FLOOR and Tim's own example (25×10, 45×4, 35×10, 60×1, 45×10 at ten
+// reps) still rises all the way. Restated at FEWER reps it is a guess toward
+// the max, where the fitted one reads strong, so it is e1rm()'s, and at one rep
+// it is e1rm() exactly: a two-rep weight can never pass the max.
 export function normalizeWeight(weight, fromReps, toReps) {
-  if (Number(fromReps) === Number(toReps)) {
+  const from = Number(fromReps), r = Number(toReps);
+  if (from === r) {
     const w = Number(weight);
     return w > 0 ? w : null;
   }
-  const t = e1rm(weight, fromReps);
-  return t === null ? null : weightForReps(t, toReps);
+  if (r < from) {
+    const max = e1rm(weight, from);
+    return max === null ? null : weightForReps(max, r);
+  }
+  const t = setDifficulty(weight, from);
+  if (t === null || !(r >= 1)) return null;
+  let lo = 0, hi = t;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (setDifficulty(mid, r) < t) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 /* ------------------------------------------------------------------ *

@@ -409,6 +409,14 @@ Asked · Decided · Built · Verified how · Open.
   suite; the live check is in the report to the manager.
 - **Open:** see the Status block in progress.md (runner clamps the extra rep, ui.js kg box, one-arm
   max tip in views-session.js, the Apple Health line, Fitbod dates).
+- **Added the same day (Tim: "keep wroking on whatever you recommend"):** imported workouts no longer
+  reach friends · a lighter start after 8 weeks off, then a quick climb back · maxes from light weights
+  toned down against measured data. 3 new tests, each seen failing on a16eb44. The floor is 12 (builder's
+  choice): 14 fits a little closer but would lower lifts up to 80 lb.
+- **What moved:** beginner woman, 12 lb curls × 10: max 27 → 19, biceps p49 → p26. Man, 225 × 5 bench:
+  unchanged; his 25 lb lateral raises × 12: 47 → 41, shoulders p71 → p59.
+- **Open:** on a phone with warm-ups, the runner's list opens scrolled past the "Last time" line, so
+  "11% lighter after 10 weeks off" is hidden behind the exercise name; the Auto-guide shows it.
 
 ## 2026-12-29 · The workout screen, phases 0 and 1 (builder, branch workout-1229)
 - **Asked:** Tim: *"Workout details and flow and movement and whatnot are really important so we want to

@@ -38,7 +38,7 @@ const {
   HORIZON_WEEKS, MINUTES_PER_SET, SLEEP_LINE, EFFORT_LINE,
   modelChangedSince, refreezeGoal, goalSourceRefusal, GOAL_SOURCE_WHY,
 } = await import('../js/goals.js');
-const { e1rm } = await import('../js/e1rm.js');
+const { e1rm, setDifficulty } = await import('../js/e1rm.js');
 const { MODEL_VERSION } = await import('../js/model-version.js');
 const {
   LOAD_BAND, ISOLATION_MAX, LAYOFF_DAYS, REP_BANDS, repRangeFor, trainingRange,
@@ -929,7 +929,8 @@ for (let w = 10; w <= 500; w += 5) {
       // the range at the old weight. That is its own swept property below.
       if (s.bigStep) {
         bigSteps++;
-        if (e1rm(s.weight, s.reps) > e1rm(w, s.range[1]) + 1e-9) bigHarder++;
+        // setDifficulty since 2026-12-29: set against set, not a max (e1rm.js).
+        if (setDifficulty(s.weight, s.reps) > setDifficulty(w, s.range[1]) + 1e-9) bigHarder++;
       } else {
         worstJump = Math.max(worstJump, s.weight / w - 1);
       }
