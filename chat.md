@@ -392,7 +392,9 @@ Asked · Decided · Built · Verified how · Open.
 - **Verified how:** `tests/exercise-3d`; headless WebKit and Chromium in demo mode at 320, 375,
   393×659 and 1280×720, dark and light, in the live runner; nothing 3D requested before a tap;
   offline after a first open; reduced motion; no WebGL.
-- **Open:** the rest of the matches (`docs/exercise-3d-handoff.md`) · a real iPhone's speed.
+- **Batch 2, same day:** every exercise of ours with a true match: 230 (227 figures), 111.7 MB in the repo.
+  Checked as rendered sheets by four helpers; 18 looked at again in motion in the real viewer, both bodies.
+- **Open:** a real iPhone's speed · the left-out lists and the armpit flaw are in `docs/exercise-3d.md`.
 
 ## 2026-12-29 · Wrong numbers and broken file imports (builder, branch numbers-1229)
 - **Asked:** Tim: *"I think we can improve our fitness app a lot. There's some issues with usability,
