@@ -6,8 +6,18 @@ Branch `exercise-3d`, worktree `C:/Users/timha/AppData/Local/Temp/claude/wt/fitn
 - 2026-12-29: "that talktofit app is pretty cool. Is there any way we could apply that to our fitness app?" Then, after the recommendation to start with the 20 most common lifts, opened by tapping the exercise name, with a correct/mistake switch: "alright Start adding the Talktofit designs to the Fitness app now."
 - 2026-08-30 (js/exercise-images.js): "if the user clicks on the name of the exercise, it will pull up the picture that takes up the screen."
 
+- 2026-12-29, later: "I'm not sure why we're only doing 20-24 common lifts. Why shouldn't we do all of them that they designed?"
+
+## SCOPE NOW (changed 2026-12-29, replaces "about 20")
+- **Every exercise of ours with a true TalktoFit match** (same movement, equipment and grip): ~140 exact name matches plus those under a different name.
+- **Batch 1 = the 20-24 below, shipped live first.** Then more batches, each committed and pushed with its tests passing, until all are covered.
+- The table stays an explicit list of ids. Name search only proposes candidates.
+- By-eye check for every lift: sheets of the correct form and each mistake on one body, plus the other body's correct form; look closer at anything odd. Leave out what looks wrong and list it.
+- **Don't add exercises to our library** for their other designs. Report how many of their designs have no exercise of ours, as a grouped list (stretches, mobility, equipment variants, new lifts...), so Tim can decide.
+- Still loaded per tap, never precached, phone cache bounded. Report the total repo size added; **stop and tell the manager if the published site would pass 500 MB.**
+
 ## Requirements from the manager's brief
-- About 20 most common lifts first, all main muscle groups; more later must be a data-only step. Mapping is an explicit hand-checked table of ids, never name matching.
+- Batch 1: about 20 most common lifts, all main muscle groups; more later must be a data-only step. Mapping is an explicit hand-checked table of ids, never name matching.
 - For every lift look at start/middle/end, correct and each mistake; drop or swap any that sinks into things, moves wrongly, or doesn't match our grip/equipment.
 - Nothing 3D loads until a name is tapped (prove by request list). Never precached at service worker install. Cached on first open in a separate, bounded cache that survives a deploy. Offline and not opened yet: short plain message.
 - Body sex follows the profile, plain default otherwise. App's theme and components. Few words, no page scroll, no layout jump, 320/375/393x659 and laptop.
