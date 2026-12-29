@@ -409,3 +409,15 @@ Asked · Decided · Built · Verified how · Open.
   suite; the live check is in the report to the manager.
 - **Open:** see the Status block in progress.md (runner clamps the extra rep, ui.js kg box, one-arm
   max tip in views-session.js, the Apple Health line, Fitbod dates).
+
+## 2026-12-29 · The workout screen, phases 0 and 1 (builder, branch workout-1229)
+- **Asked:** Tim: *"Workout details and flow and movement and whatnot are really important so we want to
+  make that as perfect as possible … I don't really like our system of "auto guide" paired with the other
+  thing. I think one system would be good but I'm not super sure."* Then: *"keep wroking on whatever you
+  recommend."* The plan is `docs/workout-screen-plan.md`.
+- **Built:** ten runner bugs · one question about unfinished sets at the end, "Leave out" or "Count
+  them", per person · the Auto-guide with every set, person and exercise tappable. Three pushes.
+- **Verified how:** `tests/workout-1229` (142), each group seen failing on the code before it; full plain
+  suite and `sw-update` before each push; WebKit shots at 393, 375 and laptop, dark and light, demo mode.
+- **Open:** a real iPhone · Tim's try at the gym decides phase 2 (dropping the Edit list) · wording and
+  looks he can redirect are listed in the plan's BUILT section.

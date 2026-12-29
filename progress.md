@@ -51,13 +51,15 @@ dumbbell weight: `weightForReps(oneRepTotal / 2, 10)` for per-hand lifts; 2) lin
 the plan, so `suggestion.pastPlan`'s extra rep is not pre-filled; 3) ui.js stepper `display()` still
 rounds kg to one decimal. Apple Health is still listed on the import screen but can't be opened.
 
-**Set-loss audit 2026-12-01 (`tests/audit-1201`, 23 checks; 14 fail on 2bc88f9):** a draft from an
-earlier day with worked sets is kept (`staleDraft`; Record "Not saved" row, "was never saved" screen) ·
-an open workout survives its template's deletion (`gone` in SessionView) · `oneAtATime` on save buttons ·
-`recordedFields` for exercises outside the library · no edits/discard/late finish screen during a save ·
-typed future dates clamp (`pickedDay`) · one benchmark per exercise per session · failed confirms say so.
-Suite 12-01: 9,597 PASS; its 5 `render` FAILs were aged Aug 2026 fixtures, so that test's clock is pinned to
-2026-09-05. Every "N sets" of an unsaved workout and Save itself read `savedPeople()` (session-draft.js).
+**Workout screen, phases 0 and 1 2026-12-29 (`docs/workout-screen-plan.md`, BUILT section;
+`tests/workout-1229`):** every set in the Auto-guide is a button; a finished one opens with a small Edit
+and the big button goes back to the set you were on (`openStep`, `locked`, `sync` in guide-mode.js) ·
+people pills and Exercises in the guide · Finish asks once about unfinished sets, "Leave out" / "Count
+them" (`d.unfinished`; `savedPeople()` returns filtered copies) · a likely typo is held on its own set
+(`typoGate`). **Phase 2 (dropping the Edit list) is NOT authorized: Tim tries this at the gym first.**
+
+**Set-loss audit 2026-12-01 (`tests/audit-1201`)** → `docs/archive/progress-2026-12-29.md`. Every "N sets"
+of an unsaved workout and Save itself read `savedPeople()`; `render`'s clock is pinned to 2026-09-05.
 
 **In-depth audit 2026-10-17 (Tim: "extreamly in-depth analysis … Keep working until you don't think
 you know what to improve"): DONE.** 5 analysts → 5 builders, all live (data safety, calculation,

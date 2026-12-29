@@ -1,6 +1,6 @@
 # Workout screen plan: one system instead of Auto-guide + Edit
 
-_2026-12-29. **NOTHING IS BUILT.** Phases 0 and 1 are authorized; phase 2 waits for Tim to try phase 1 at the gym. This file moves to the repo's `docs/` with the first commit. Evidence: `workout-flow.md` and `walkthrough.md` in `C:/Users/timha/AppData/Local/Temp/claude/wt/_fitness-review/`._
+_2026-12-29. **PHASES 0 AND 1 ARE BUILT AND LIVE (see BUILT at the end).** Phase 2 is not authorized: it waits for Tim to try phase 1 at the gym. Evidence: `workout-flow.md` and `walkthrough.md` in `C:/Users/timha/AppData/Local/Temp/claude/wt/_fitness-review/`._
 
 ## Tim's words
 - 2026-12-29: "Workout details and flow and movement and whatnot are really important so we want to make that as perfect as possible (what is shown on the screen for an actual workout and how you interact with it. Everything should be really intuitive and easy to use. come up with some ideas. I don't really like our system of "auto guide" paired with the other thing. I think one system would be good but I'm not super sure."
@@ -80,3 +80,11 @@ _Reviewed 2026-12-29 by plan-reviewer: 7 blockers and 9 should-fixes, all folded
 
 ## Choices to flag to Tim
 "Leave out / Count them" wording, the Exercises button's place, and the look of the set buttons.
+
+## BUILT, 2026-12-29
+Phase 0 in 75f47d6, B in f97ed22, A in the commit after ("Auto-guide: tap any set…"). Tests: `tests/workout-1229.test.mjs` (groups 1-10, note, B, A), each group seen failing on the code before it.
+- **Taps, measured in WebKit:** fixing set 1 from set 4 is 4 taps (set, Edit, +, big button) and lands back on set 4; logging a set is 1.
+- **Layout, measured at 393x659 and 375x667 with the plan's worst case:** the ± and the big button are at the same height for a warm-up, a working set, a finished set, a superset, a lift with no bar, with and without pills. "Last time" and a line of the coach's note always show. The set row scrolls sideways past five or six sets.
+- **How:** `openStep()` opens what was tapped and keeps the set you left in `ahead`; `locked()` decides "numbers only"; `sync()` runs at the end of the runner's `renderAll()`; the steppers hang from the bottom of the body. Set buttons are updated in place, because new text under a finger loses the tap (WebKit).
+- **Choices the plan left open:** "Last time" now comes before the coach's note · set buttons drop "lbs" · Skip is greyed on a finished set, not hidden · the assisted-lift line sits above the ± · a pill opens that person's first unfinished set, or their last one if all are done · an unfinished lift opened from Exercises carries on from there, a finished one returns you · the superset swap keeps the full plan · a set with any drop row counts even with "Leave out" · the last answer in the question goes straight on.
+- **Not checked:** a real iPhone.
