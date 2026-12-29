@@ -769,7 +769,9 @@ export function buildProjection({
   doc.connections = projectConnections(connections);
 
   const dated = [...(Array.isArray(sessions) ? sessions : [])]
-    .filter((s) => s && typeof s.date === 'string')
+    // `private` is set on workouts that came from a file (store.importRows).
+    // Dropped before the cap, so a big import cannot push real ones out.
+    .filter((s) => s && typeof s.date === 'string' && s.private !== true)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, MAX_ACTIVITY);
   doc.activity = dated.map((s) => projectSession(s)).filter(Boolean);

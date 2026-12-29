@@ -2849,12 +2849,20 @@ export const store = {
         index.set(key, { ...prior, ...row, id: prior.id, createdAt: prior.createdAt || row.createdAt });
       } else {
         added++;
-        index.set(key, { ...row, createdAt: row.createdAt || new Date().toISOString() });
+        // 🔒 2026-12-29 (Tim): AN IMPORTED WORKOUT IS PRIVATE. The flag goes on
+        // new rows only, so one that friends can already see stays as it is.
+        // buildProjection() in social.js is what reads it.
+        index.set(key, {
+          ...row,
+          createdAt: row.createdAt || new Date().toISOString(),
+          ...(collection === 'sessions' ? { private: true } : {}),
+        });
       }
     }
     return [...index.values()];
     });
-    // 200 imported activities are 200 things friends should see; one publish.
+    // One publish for the whole batch: weigh-ins and the rating may be shared.
+    // The imported workouts themselves are not (see `private` above).
     schedulePublish();
     return { added, replaced };
   },
