@@ -4892,7 +4892,9 @@ export async function normalizedSeries(exerciseId, targetReps, source = null, ro
     if (!prev) { byDate.set(cand.date, cand); continue; }
     // A real measurement at the target always outranks an estimate.
     if (prev.actual !== cand.actual) { if (cand.actual) byDate.set(cand.date, cand); continue; }
-    if (cand.actual ? cand.value > prev.value : cand.rank > prev.rank) byDate.set(cand.date, cand);
+    // By the value plotted, not `rank`: they order light sets differently since
+    // 2026-12-29 (normalizeWeight, e1rm.js), and the point must be the day's best.
+    if (cand.value > prev.value) byDate.set(cand.date, cand);
   }
 
   out.push(...[...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)));

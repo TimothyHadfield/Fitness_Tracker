@@ -71,7 +71,8 @@ export function kFactor(weightKg) {
  * ⚠️ NOT A MAX, and nothing may print it as one. "Is 30 × 8 harder than 25 × 12"
  * is the question the paper was fitted on (300,000 pairs of nearby sets), so its
  * own k answers it; how far a light set is from one real rep is the question it
- * never saw, and e1rm() answers that. Used by progression.js only.
+ * never saw, and e1rm() answers that. Used by progression.js and, below, by
+ * normalizeWeight() for the charts.
  */
 export function setDifficulty(weight, reps) {
   const w = Number(weight);
@@ -168,13 +169,31 @@ export function repsForWeight(target, weight) {
 }
 
 // Same lift expressed at a different rep count.
+//
+// 🔄 2026-12-29: the LOWER of the two curves, which only differ under 53 lb.
+// Restated at MORE reps that is the fitted one, so those points did not move
+// with K_FLOOR and Tim's own example (25×10, 45×4, 35×10, 60×1, 45×10 at ten
+// reps) still rises all the way. Restated at FEWER reps it is a guess toward
+// the max, where the fitted one reads strong, so it is e1rm()'s, and at one rep
+// it is e1rm() exactly: a two-rep weight can never pass the max.
 export function normalizeWeight(weight, fromReps, toReps) {
-  if (Number(fromReps) === Number(toReps)) {
+  const from = Number(fromReps), r = Number(toReps);
+  if (from === r) {
     const w = Number(weight);
     return w > 0 ? w : null;
   }
-  const t = e1rm(weight, fromReps);
-  return t === null ? null : weightForReps(t, toReps);
+  if (r < from) {
+    const max = e1rm(weight, from);
+    return max === null ? null : weightForReps(max, r);
+  }
+  const t = setDifficulty(weight, from);
+  if (t === null || !(r >= 1)) return null;
+  let lo = 0, hi = t;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (setDifficulty(mid, r) < t) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 /* ------------------------------------------------------------------ *

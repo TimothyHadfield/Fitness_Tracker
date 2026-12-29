@@ -112,7 +112,11 @@ const bandText = (p) => (!p ? 'null' : p.over ? 'over' : p.atLeast ? `${p.reps}+
 
   const curl = byName('Dumbbell Curl');
   const c = setE1rm(curl, 25, 10);
-  const cp = weightRangeForReps([8, 10], c.e1rm / 2, 5);
+  /* In 2.5 lb steps since 2026-12-29 (the light-weight curve, e1rm.js K_FLOOR).
+   * Twelve to failure is 23.5 lb off this set; a 5 lb rack rounds that down to
+   * 20, which is 52 % of the max, and Nuzzo's own table is past 15 reps there.
+   * "15+" at 20 is the rack's gap, not the two numbers disagreeing. */
+  const cp = weightRangeForReps([8, 10], c.e1rm / 2, 2.5);
   const capAt = repPrediction(c.e1rm, cp.low * 2, { exercise: curl });
   ok(cp && inBand(capAt, 12),
     `a per-side plan (${cp.low}–${cp.high}/side) agrees with the caption at ${cp.low}/side (got ${bandText(capAt)})`);

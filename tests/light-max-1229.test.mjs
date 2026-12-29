@@ -65,5 +65,28 @@ ok(twenty > 26 && twenty < 32, `20 × 10 is a ${twenty.toFixed(1)} lb max`);
   ok(s.kind === 'load' && s.weight === 30 && s.reps === 8, `25 lb curls at 12 twice still move up (${s.weight} × ${s.reps})`);
 }
 
+/* The charts restate a set at another rep count. More reps: where it always was.
+ * Fewer: toward the max, never past it, and at one rep the max itself. */
+{
+  let moved = 0, notMax = 0, falls = 0, higher = 0;
+  const fit = (lb, r) => lb * (1 + Math.pow(r - 1, 0.85) / Math.max(4.58, -2.55 + 4.58 * Math.log(lb / LB)));
+  for (let lb = 5; lb <= 100; lb += 5) {
+    for (let r = 1; r <= 15; r++) {
+      let prev = Infinity;
+      for (let to = 1; to <= 15; to++) {
+        const n = E.normalizeWeight(lb, r, to);
+        if (to === 1 && Math.abs(n - E.e1rm(lb, r)) > 1e-6) notMax++;
+        if (to > r && Math.abs(fit(n, to) - fit(lb, r)) > 1e-6) moved++;
+        if (fit(n, to) > fit(lb, r) + 1e-6) higher++;
+        if (n >= prev) falls++;
+        prev = n;
+      }
+    }
+  }
+  ok(moved === 0 && higher === 0, `a set charted at more reps is where it was (${moved} moved), and none reads higher than before (${higher})`);
+  ok(notMax === 0, `charted at one rep it is the max (${notMax} off)`);
+  ok(falls === 0, `and more reps always means less weight, so two reps never pass the max (${falls})`);
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -240,7 +240,9 @@ ok(
 // 1RM = w * (1 + (r-1)^0.85 / k(w)),  k(w) = max(K_FLOOR, -2.55 + 4.58*ln(w_kg))
 ok(e1rm(100, 1) === 100, 'a single rep is its own 1RM — no extrapolation');
 ok(near(e1rm(135, 5), 161.92), `e1rm(135x5) = 161.9 (${e1rm(135, 5).toFixed(2)})`);
-ok(near(e1rm(25, 10), 43.88), `e1rm(25x10) = 43.9 (${e1rm(25, 10).toFixed(2)})`);
+// 🔄 43.9 → 38.5 on 2026-12-29: light loads read ~15 % strong against maxes that
+// were really lifted (e1rm.js K_FLOOR, docs/research.md §1.7).
+ok(near(e1rm(25, 10), 38.49), `e1rm(25x10) = 38.5 (${e1rm(25, 10).toFixed(2)})`);
 ok(e1rm(0, 5) === null && e1rm(-10, 5) === null, 'non-positive weight has no e1RM');
 ok(e1rm(100, 0) === null, 'zero reps has no e1RM');
 
@@ -3243,25 +3245,38 @@ ok(fb.mergeRows(once, localRows).length === once.length, 'uploading twice is a n
    * newest set), E-7 (a performed single is a floor), E-3b (one session ≤ Fair,
    * two ≤ Good) and E-9 (nothing in the window ≤ Fair) were each checked with
    * GOLDEN_DUMP=1 and move nothing here, for all three sexes. */
+  /* 🔄 RE-BASELINED 2026-12-29, ON ITS OWN — LIGHT WEIGHTS STOP READING STRONG
+   * (e1rm.js K_FLOOR 4.58 -> 12, approved by Tim; docs/research.md §1.7). Only
+   * sets under 53 lb (per hand for a dumbbell) can move, and only DOWN. Observation and
+   * contributor counts are identical in every row.
+   *
+   *   Neck        46.47 ->  36.65  -21.1 %  one exercise, all of it light
+   *   Biceps     110.57 -> 107.85   -2.5 %  conf 0.7816 -> 0.7627; light curls
+   *   Shoulders  142.43 -> 140.56   -1.3 %  lateral raises
+   *   Forearms   104.21 -> 102.88   -1.3 %
+   *   Quads      287.53 -> 286.40   -0.4 %  conf 0.9424 -> 0.9299
+   *   Triceps    199.41 -> 199.30   -0.1 %
+   *   Glutes     351.30 -> 351.18    0.0 %
+   *   every other muscle             0      trained at 53 lb and up */
   const GOLDEN = [
     ['Back', 720, 190.4488, 0.7899, 212, 4],
-    ['Biceps', 904, 110.5714, 0.7816, 273, 5],
+    ['Biceps', 904, 107.8456, 0.7627, 273, 5],
     ['Calves', 336, 255.5901, 0.9793, 84, 2],
     ['Chest', 465, 228.2494, 0.9450, 130, 2],
     ['Core', 66, 124.1868, 0.2800, 22, 1],
-    ['Forearms', 904, 104.2077, 0.5499, 273, 5],
-    ['Glutes', 882, 351.3042, 0.9126, 275, 5],
+    ['Forearms', 904, 102.8751, 0.5499, 273, 5],
+    ['Glutes', 882, 351.1755, 0.9126, 275, 5],
     ['Hamstrings', 882, 263.1274, 0.9065, 275, 5],
     // 🚨 THE LOWEST CONFIDENCE ANY MUSCLE HAS EVER CARRIED HERE — against Core's,
     // which was the previous floor and was itself built to say "the standard is
     // thin, not your training". That is `standardQuality` 0.4 doing exactly what
     // it is for, and it is the honest shape of a page whose Elite is 38.8x its
     // Beginner.
-    ['Neck', 66, 46.4714, 0.1705, 22, 1],
-    ['Quads', 571, 287.5293, 0.9424, 171, 4],
-    ['Shoulders', 1093, 142.4293, 0.9207, 322, 6],
+    ['Neck', 66, 36.6543, 0.1705, 22, 1],
+    ['Quads', 571, 286.4010, 0.9299, 171, 4],
+    ['Shoulders', 1093, 140.5631, 0.9207, 322, 6],
     ['Traps', 529, 294.1446, 0.5499, 148, 3],
-    ['Triceps', 1100, 199.4095, 0.7461, 345, 6],
+    ['Triceps', 1100, 199.3023, 0.7461, 345, 6],
   ];
   ok(byMuscle.size === GOLDEN.length,
      `the demo year is evidence for ${GOLDEN.length} muscles (${byMuscle.size})`);

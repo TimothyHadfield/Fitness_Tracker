@@ -238,7 +238,8 @@ Average over the ten: **+15 % before, +6 % now, Epley −7 %.** `K_FLOOR` went f
 the fit already is at 24 kg, so nothing from 53 lb up moves. A floor of 14 averages +2 % but would lower
 work up to 80 lb. ⚠️ One study, EZ bar and machine, no dumbbells and no lateral raise; group means, not
 people. `setDifficulty()` keeps the fitted curve for "is this next step harder?", which is what it was
-fitted on. The worked example in §1.5 shows the old curve (25×10 was 43.9, now 38.5).
+fitted on. Charts (`normalizeWeight()`) use it too when restating a set at MORE reps, so §1.5's worked
+example keeps its values at ten reps (its 25×10 max was 43.9, now 38.5); at fewer reps they follow the max.
 
 ---
 
