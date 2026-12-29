@@ -18,8 +18,8 @@ licensed, so no branding, only `exercise-3d/LICENSES.txt`). First brief and deci
   folder, add lines to `MOVES`, run `tools/build-exercise-3d.mjs` (usage in its header).
 
 ## Known flaw
-- The female body has a small tear in the skin at the armpit with the arms straight overhead (Dead Hang, the
-  bottom of Pull-Up). It is upstream's model, in every such lift, and visible at 393 px.
+- The female body has a small tear in the skin at one armpit when hanging from a bar (Dead Hang, the bottom of
+  Pull-Up): a pointed flap, plain at 393 px. Not seen on Overhead Press. It is upstream's model.
 
 ## Ours, left out on purpose
 - **Looked wrong or a different lift:** Seal Row (bar through the bench), Neutral-Grip Pull-Up (straight bar),
