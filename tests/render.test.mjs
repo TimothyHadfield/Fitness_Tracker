@@ -2115,10 +2115,14 @@ ok(!data.querySelector('.rep-target'),
   wt.value = '135';
   wt.dispatchEvent(new window.Event('blur', { bubbles: false }));
   await settle();
+  // 🔄 2026-12-29: a number changing is not a set finished.
+  ok(JSON.parse(localStorage.getItem(DRAFT)).restStartedAt === undefined, 'typing a number does not start it');
+  s.querySelector('.is-open .set-done-btn').click();
+  await settle();
 
   const draft = JSON.parse(localStorage.getItem(DRAFT));
   ok(typeof draft.restStartedAt === 'number',
-     'logging a set starts the rest clock, and it goes in the draft');
+     'finishing a set starts the rest clock, and it goes in the draft');
   ok(/^00:0\d$/.test(s.querySelector('.rest-clock').textContent),
      `the clock starts from zero (${s.querySelector('.rest-clock').textContent})`);
 
@@ -3093,12 +3097,12 @@ ok(!data.querySelector('.rep-target'),
     ok(/Last one in the round/i.test(s.textContent), 'which says it is the last of the round');
     type(s.querySelector('.step-value'), 60);
     await settle();
-    ok(/Resting/.test(rest.textContent),
-       'and logging THAT one does start the rest — rest belongs after the round');
-
     ok(Boolean(btn(s, /Round 2 of 2/)), 'the next step is round two, not the next exercise');
-    btn(s, /Round 2 of 2/).click();
+    // 🔄 2026-12-29: Finished starts the rest, and goes on to the next round.
+    s.querySelector('.is-open .set-done-btn').click();
     await settle();
+    ok(/Resting/.test(rest.textContent),
+       'and finishing THAT one does start the rest — rest belongs after the round');
     ok(/Triceps Pushdown/.test(s.querySelector('.session-ex-name').textContent)
        && /Round 2 of 2/.test(s.textContent),
        'round two comes back to the first exercise — A,B,A,B, not all of A then all of B');
@@ -3159,7 +3163,8 @@ ok(!data.querySelector('.rep-target'),
     ok(/drop 1/i.test(s.textContent), 'and the steppers say they are editing the drop');
     type(s.querySelector('.step-value'), 80);
     await settle();
-    ok(/Resting/.test(rest.textContent), 'logging the drop is what starts the rest');
+    // 🔄 2026-12-29: Finished starts the rest, not a number (workout-1229, group 10).
+    ok(!/Resting/.test(rest.textContent), 'a number on the drop does not start the rest; Finished does');
 
     // ⚠️ The locked rule (docs/handbook.md §6): a drop set is ONE hard set. If drops
     // were rows in `sets` this count would read 3 and every volume figure in
@@ -3209,7 +3214,7 @@ ok(!data.querySelector('.rep-target'),
        'the mini-set is called a mini-set, not a drop');
     type(s.querySelector('.step-value'), 50);
     await settle();
-    ok(/Resting/.test(rest.textContent), 'and logging it starts the rest');
+    ok(!/Resting/.test(rest.textContent), 'and a number on it does not start the rest either (2026-12-29)');
     ok(Boolean(btn(s, /Another mini-set/)), 'with the button now offering another');
 
     const finish = btn(s, /Finish workout/);
@@ -3456,7 +3461,7 @@ ok(!data.querySelector('.rep-target'),
     await settle();
     const sheet = document.querySelector('.sheet');
     ok(Boolean(sheet), '⚠️ with a recorded set, removing ASKS first');
-    ok(/1 recorded set/.test(sheet.textContent), 'and says how many sets die with it');
+    ok(/0 of 2 sets done, 1 typed in/.test(sheet.textContent), 'and says how many sets die with it');
     ok(/not changed|only removes it from today/.test(sheet.textContent),
        'and that the saved workout is untouched');
     [...sheet.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Remove').click();
@@ -4771,7 +4776,7 @@ ok(!data.querySelector('.rep-target'),
   const confirm = document.querySelector('.sheet');
   ok(Boolean(confirm) && /Remove Sam/.test(confirm.textContent),
      '⚠️ a person with recorded sets gets a confirm instead');
-  ok(/1 set recorded for them will be deleted/.test(confirm.textContent),
+  ok(/sets? done, 1 typed in\. Their sets will be deleted/.test(confirm.textContent),
      'and it says the count out loud rather than "are you sure?"');
   ok(/stay on your list of people/.test(confirm.textContent),
      '⚠️ and that their saved identity is NOT deleted — that is a different act with its own control');
@@ -6242,11 +6247,14 @@ ok(!data.querySelector('.rep-target'),
   type(s.querySelectorAll('.step-value')[1], 5);
   await settle();
 
-  pills[2].click();
+  s.querySelector('.is-open .set-done-btn').click();
+  await settle();
+  // The pane is drawn again by Finished, so the button is found again.
+  [...s.querySelectorAll('.session-actions .pill-action')][2].click();
   await settle();
   ok(order() === 'Zercher Squat > Landmine Press > Spider Curl',
      `the sheet lists today's exercises in order (${order()})`);
-  ok(/1 set recorded/.test(sheetRows()[0].textContent),
+  ok(/1 of \d done/.test(sheetRows()[0].textContent),
      'and says what has been recorded against each — the thing a reorder must not lose');
   ok(sheetRows()[0].classList.contains('is-current'),
      'and marks the one you are standing on');
@@ -6269,7 +6277,7 @@ ok(!data.querySelector('.rep-target'),
   await settle();
   ok(order() === 'Landmine Press > Zercher Squat > Spider Curl',
      `the Zercher squat moved down one (${order()})`);
-  ok(/1 set recorded/.test(sheetRows()[1].textContent) && /Nothing recorded/.test(sheetRows()[0].textContent),
+  ok(/1 of \d done/.test(sheetRows()[1].textContent) && /0 of \d done/.test(sheetRows()[0].textContent),
      '🚨 AND THE RECORDED SET MOVED WITH IT — the row that now holds the training is the Zercher '
      + 'squat in its new place, not whatever slid into slot one');
   ok(/Zercher Squat/.test(s.querySelector('.session-ex-name').textContent),
@@ -6347,7 +6355,7 @@ ok(!data.querySelector('.rep-target'),
   /* ---- and one WITH sets recorded asks first ---- */
   removeBtn(1).click();
   await settle();
-  ok(/1 recorded set will be deleted/.test(document.body.textContent),
+  ok(/1 of \d sets? done.*deleted/.test(document.body.textContent),
      '🚨 removing an exercise that has been trained CONFIRMS, and says the count — the same '
      + 'contract the Remove button on the exercise itself has had since 2026-08-28');
   [...document.querySelectorAll('.sheet .btn.ghost')].pop().click();   // Cancel
@@ -6371,7 +6379,8 @@ ok(!data.querySelector('.rep-target'),
   ok(saved && saved.entries.length === 1 && saved.entries[0].exerciseName === 'Zercher Squat',
      '⚠️ and only the exercise anybody actually trained is in it — the empty ones drop at save, '
      + 'exactly as they did before this feature existed');
-  ok(saved && saved.entries[0].sets.length === 1 && saved.entries[0].sets[0].weight === 185,
+  // Finished opened set 2 on set 1's numbers (Tim, 2026-08-24), so it may hold them too.
+  ok(saved && saved.entries[0].sets.every((x) => x.weight === 185),
      '🚨 and the 185 is written under the ZERCHER SQUAT after a reorder, an add and a cancelled '
      + 'delete. This is the assertion Tim\'s "keep the information tied to that exercise" comes '
      + 'down to');
@@ -9701,7 +9710,7 @@ ok(!data.querySelector('.rep-target'),
     const sheets = document.querySelectorAll('.sheet');
     ok(sheets.length === sheetsBefore + 1,
        '🚨 the bin ASKS before deleting a workout with sets in it');
-    ok(/1 recorded set/.test(sheets[sheets.length - 1].textContent),
+    ok(/\d of \d+ sets? done/.test(sheets[sheets.length - 1].textContent),
        '⚠️ and names what it is about to destroy');
     ok(Boolean(loadDraft()), '⚠️ and nothing is gone while the question is on screen');
     [...sheets[sheets.length - 1].querySelectorAll('button')]
@@ -9728,7 +9737,7 @@ ok(!data.querySelector('.rep-target'),
      '🚨 STARTING ANOTHER WORKOUT USED TO DELETE THIS ONE SILENTLY. `if (rawDraft && !existingDraft) '
      + 'clearDraft()` was defensible while leaving the runner took a deliberate tap through a sheet; '
      + 'the bar makes it a stroll — Record, tap the next workout, twelve sets gone');
-  ok(/1 set recorded/.test(clash.textContent),
+  ok(/\d of \d+ sets? done/.test(clash.textContent),
      '⚠️ and it says how much is at stake, because "you have one open" is not a decision anybody '
      + 'can make');
   /* ⚠️ THE DRAFT IS STILL PUSH A's, not merely "a draft exists". The weaker
@@ -9910,7 +9919,7 @@ ok(!data.querySelector('.rep-target'),
      so pinning an exact figure here would be pinning that open question by
      accident. What this screen owes the user is the number it is about to
      delete, whatever the rule says it is. */
-  ok(/\d+ recorded sets? will be deleted/.test(sheets[sheets.length - 1].textContent),
+  ok(/\d+ of \d+ sets? done.*will be deleted/.test(sheets[sheets.length - 1].textContent),
      '⚠️ naming the count rather than asking abstractly');
   [...sheets[sheets.length - 1].querySelectorAll('button')].find((b) => /^Discard$/.test(b.textContent)).click();
   await settle();

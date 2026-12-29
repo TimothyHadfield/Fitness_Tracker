@@ -230,16 +230,18 @@ const removeRow = async (n) => {
 };
 
 await group('4', async () => {
-  await open([BENCH, OHP, LAT], { edit: (d) => { d.index = 1; } });
+  // The numbers here are blank, so the old code asks nothing and only the place is tested.
+  const blank = (d) => { d.index = 1; for (const e of d.entries) e.sets = e.sets.map(() => ({ weight: 0, reps: 0 })); };
+  await open([BENCH, OHP, LAT, INCL], { edit: blank });
   await openExercises();
   await removeRow(2);
   await settle(3);
-  ok(draft().entries.length === 2 && /Overhead Press/.test(text('.session-ex-name')), `4. removing a later exercise leaves you where you were (${text('.session-ex-name')})`);
-  await open([BENCH, OHP, LAT], { edit: (d) => { d.index = 1; } });
+  ok(draft().entries.length === 3 &&/Overhead Press/.test(text('.session-ex-name')), `4. removing a later exercise leaves you where you were (${text('.session-ex-name')})`);
+  await open([BENCH, LAT, OHP, INCL], { edit: (d) => { blank(d); d.index = 2; } });
   await openExercises();
   await removeRow(0);
   await settle(3);
-  ok(/Overhead Press/.test(text('.session-ex-name')) && draft().index === 0, `4. ... and removing an earlier one (${text('.session-ex-name')})`);
+  ok(/Overhead Press/.test(text('.session-ex-name')) && draft().index === 1, `4. ... and removing an earlier one (${text('.session-ex-name')})`);
 });
 
 await group('5', async () => {
@@ -314,7 +316,19 @@ await group('10', async () => {
   await open([BENCH], { edit: (d) => { d.entries[0].warmups = [{ weight: 95, reps: 5, done: true }]; } });
   const warm = app.querySelector('.set-list .set-warm');
   ok(warm && /✓/.test(warm.textContent), '10. a warm-up ticked in the Auto-guide shows its tick');
-  await store.saveSettings({ restTimerOn: true, restTimer: true, restSeconds: 90 });
+  // Rest starts on Finished, not each time a number changes.
+  await store.saveSettings({ restTimer: true });
+  await open([BENCH]);
+  await type(weightBox(), 190);
+  weightBox().blur();
+  await settle();
+  ok(!draft().restStartedAt, '10. a number changing does not start the rest');
+  await press(btn(rows()[0], /^Finished/));
+  ok(draft().restStartedAt > 0, '10. Finished does');
+  await open([{ id: BENCH, more: { setType: 'drop', minis: 1 } }], { edit: (d) => { d.entries[0].sets[0].minis = [{ weight: 95, reps: 8 }]; } });
+  await press(btn(rows()[0], /^Finished/));
+  ok(draft().restStartedAt > 0, '10. ... for a drop set too, once it is finished');
+  await store.saveSettings({ restTimer: false });
 });
 
 await group('note', async () => {

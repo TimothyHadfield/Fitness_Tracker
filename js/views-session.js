@@ -3047,7 +3047,7 @@ export async function SessionView(workoutId) {
                 // A number that looks like a slip is held once, on this set
                 // (`typoGate`), before it is finished or carried anywhere.
                 typoGate(entry, ex, s, s, (hold) => {
-                  if (hold) { select(i, null); return; }
+                  if (hold) { if (open) renderCaptions(); else select(i, null); return; }
                   finishRow(s, i);
                 });
               },
