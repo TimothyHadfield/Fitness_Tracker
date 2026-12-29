@@ -15,6 +15,7 @@ import { alternativesFor } from './exercise-families.js';
 import {
   saveDraft, loadDraft, clearDraft, liveDraft, staleDraft,
   isUnopened, ownerSitsOut, savedSets, savedPeople, savedSetCount,
+  unfinishedPeople, unansweredPeople, answerUnfinished,
   hasNumbers, setIsRecorded, workedSets, workedIn, doneWords, allEntries, activeSeconds, nextPersonTurn,
   draftStorageFull, onDraftStorage, stepsBackFromHere, stampTrail, EMPTY_SESSION_ID,
 } from './session-draft.js';
@@ -577,13 +578,13 @@ export async function SessionView(workoutId) {
     if (workedSets(open)) return conflictScreen(open);
     clearDraft();
   }
-  if (stale && !saveStale) return staleScreen(stale, savedSetCount(stale));
+  if (stale && !saveStale) return staleScreen(stale, doneWords(allEntries(stale)));
   // Yesterday's, with nothing anybody worked on in it. Cleared without asking,
   // as before: there is nothing in it to lose.
   if (!open && !stale && loadDraft()) clearDraft();
 
   /** "Monday's Push was never saved." Save it or throw it away, then carry on. */
-  function staleScreen(d, n) {
+  function staleScreen(d, how) {
     const name = d.workoutName || 'Workout';
     const same = d.workoutId === workout.id;
     return screenShell({
@@ -591,14 +592,14 @@ export async function SessionView(workoutId) {
       back: () => go('#/record'),
       scroll: emptyState(
         `${name} was never saved`,
-        `${fmtDateLong(d.date || d.startedOn)} · ${n} set${n === 1 ? '' : 's'}.`,
+        `${fmtDateLong(d.date || d.startedOn)} · ${how}.`,
         el('div', { class: 'conflict-actions' },
           el('button', {
             class: 'btn ghost',
             text: `Discard it and start ${same ? 'again' : workout.name}`,
             onClick: () => confirmSheet({
               title: `Discard ${name}?`,
-              message: `${n} set${n === 1 ? '' : 's'} will be deleted. This cannot be undone.`,
+              message: `${how}. Everything in it will be deleted. This cannot be undone.`,
               confirmLabel: 'Discard',
               danger: true,
               onConfirm: () => { clearDraft(); if (gone) go('#/record'); else refreshRoute(); },
@@ -3032,6 +3033,8 @@ export async function SessionView(workoutId) {
                 delete s.done;
                 delete s.locked;
                 delete s.skipped;
+                // Still a set that was done, if the workout is finished now.
+                s.reopened = true;
                 select(i, null);
                 renderProgress();
               }
@@ -4844,7 +4847,8 @@ export async function SessionView(workoutId) {
             // screen, not the training. Same treatment as `prefilled`.
             delete out.done;
             delete out.locked;
-            delete out.touched;    // same: a fact about this screen, 2026-09-27
+            delete out.reopened;   // same: Edit on a finished set, 2026-12-29
+            delete out.touched;   // same: a fact about this screen, 2026-09-27
             delete out.skipped;    // same (a Finished set Skip once passed over)
             return out;
           }),
@@ -5169,9 +5173,62 @@ export async function SessionView(workoutId) {
    * land in the runner rather than on a form about a session that never saved.
    * ================================================================== */
   function openSaveScreen() {
+    delete state.unfinished;
+    if (unansweredPeople(state).length) askUnfinished(); else showSaveScreen();
+  }
+
+  function showSaveScreen() {
     const next = buildSaveScreen();
     carryDemoBar(next);
     putScreen(next);
+  }
+
+  /* 🆕 2026-12-29: "9 SETS NOT FINISHED" — asked once, on the way to the save
+   * screen (docs/workout-screen-plan.md, phase 1B). Untouched numbers may count
+   * (Tim's decision #15), and only the lifter knows whether these were done.
+   * Closing it is "not finished yet": back to the workout. With several people
+   * each gets their own pair, and the last answer goes on. */
+  function askUnfinished(onDismiss) {
+    const people = unfinishedPeople(state);
+    const total = people.reduce((n, p) => n + p.sets, 0);
+    const several = state.others.length > 0;
+    let answered = false;
+    const hash = location.hash;
+    const pair = (p) => {
+      const pick = (answer) => {
+        answerUnfinished(state, p.name, answer);
+        [...row.children].forEach((b, i) => {
+          const on = (i === 0) === (answer === 'out');
+          b.setAttribute('aria-pressed', String(on));
+          b.classList.toggle('primary', on);
+        });
+        if (unansweredPeople(state).length) return;
+        answered = true;
+        saveDraft(state);
+        close();
+        showSaveScreen();
+      };
+      const row = el('div', { class: 'btn-row' },
+        el('button', { class: 'btn', 'aria-pressed': 'false', text: 'Leave out', onClick: () => pick('out') }),
+        el('button', { class: 'btn','aria-pressed': 'false', text: 'Count them', onClick: () => pick('keep') }));
+      return row;
+    };
+    const { close } = openSheet({
+      title: `${total} set${total === 1 ? '' : 's'} not finished`,
+      body: el('div', { class: 'unfinished-ask' }, ...people.flatMap((p, i) => [
+        el('p', { style: `margin:${i ? 18 : 0}px 0 10px;color:var(--ink-soft)` },
+          ...(several ? [el('strong', { text: p.name || 'You', style: 'color:var(--ink)' }),
+            ` · ${p.sets} set${p.sets === 1 ? '' : 's'}, `] : []),
+          several ? `${p.typed || 'none'} typed in` : `${p.typed || 'None'} typed in`),
+        pair(p),
+      ])),
+      onClose: () => {
+        if (answered) return;
+        delete state.unfinished;
+        // A route change closes sheets too, and that is not "back to the workout".
+        if (onDismiss && location.hash === hash) onDismiss();
+      },
+    });
   }
 
   /* 🔄 INTO THE SCREEN SLOT, NOT OVER ALL OF `#app` (review 4, 2026-09-25).
@@ -5219,7 +5276,10 @@ export async function SessionView(workoutId) {
       };
     };
     const { sets, exercises: exerciseCount } = counts();
-    const guestNames = state.guestNames.slice();
+    // Somebody whose sets were all left out is not "saved too".
+    const answers = state.unfinished;
+    const guestNames = state.guestNames.filter((name) => !answers
+      || savedPeople(state).some((p) => p.name === name && p.entries.length));
     /* 🆕 S-07a: exercises nobody opened still save with last time's numbers
      * (Tim's decision, kept). One line says so, with "Leave out". */
     const unopenedIds = new Set(slots.flatMap((s) => (s.entries || [])
@@ -5247,7 +5307,8 @@ export async function SessionView(workoutId) {
       setsValue.textContent = String(c.sets);
       exValue.textContent = String(c.exercises);
     }
-    const unopenedLine = unopenedIds.size
+    // Not when the unfinished sets were asked about: these were among them.
+    const unopenedLine = unopenedIds.size && !unfinishedPeople(state).length
       ? el('div', { class: 'help-line save-unopened' }, unopenedText,
         helpDot('Untouched numbers count, since last time’s may be exactly what you did.',
           { label: 'Why they count', title: 'Not opened' }),
@@ -5387,6 +5448,8 @@ export async function SessionView(workoutId) {
     const saveBtn = el('button', {
       class: 'btn primary block',
       onClick: async () => {
+        // Nothing is written before the unfinished sets are answered for.
+        if (unansweredPeople(state).length) { askUnfinished(); return; }
         // ⚠️ Disabled for the duration. A second tap while the first save is in
         // flight is two saves of the same rows; the ids are stable so it could
         // not double anybody's training, but it can double a guest's OFFER.
@@ -5495,6 +5558,7 @@ export async function SessionView(workoutId) {
      * being written nor the draft, which that save's success then cleared. */
     if (saving) return;
     state.durationMin = null;
+    if (state.unfinished) { delete state.unfinished; saveDraft(state); }   // the next Finish asks again
     renderDate();
     carryDemoBar(screen);
     putScreen(screen);
@@ -6076,7 +6140,21 @@ export async function SessionView(workoutId) {
 
   // "Save Legs first": this workout's own save screen, as the route's screen.
   // Its back arrow still returns to `screen` above, the running workout.
-  if (wantSave && existingDraft) return buildSaveScreen();
+  if (wantSave && existingDraft) {
+    delete state.unfinished;
+    const first = buildSaveScreen();
+    // The same question on this way in, once the router has put it on screen.
+    // Save itself refuses until it is answered, so a missed one costs nothing.
+    if (unansweredPeople(state).length) {
+      let tries = 0;
+      const ask = () => {
+        if (first.isConnected) askUnfinished(backToRunner);
+        else if (tries++ < 40) setTimeout(ask, 50);
+      };
+      setTimeout(ask, 0);
+    }
+    return first;
+  }
   return screen;
 }
 

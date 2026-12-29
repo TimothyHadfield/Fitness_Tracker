@@ -271,7 +271,7 @@ export function workedSets(d) {
 }
 
 const isWorked = (s, fields) => Boolean(s && setIsRecorded(s, fields)
-  && (s.done || s.locked || s.touched || minisOf(s).some((m) => m && (m.done || m.touched))));
+  && (s.done || s.locked || s.reopened || s.touched || minisOf(s).some((m) => m && (m.done || m.touched))));
 
 /** The same count over one list of entries. */
 export function workedIn(entries) {
@@ -323,7 +323,7 @@ export function staleDraft(today, now = Date.now()) {
 
 /** 🆕 S-07a: never on screen and no set touched or finished. */
 export function isUnopened(e) {
-  return !e.seen && !(e.sets || []).some((s) => s && (s.done || s.locked || s.touched));
+  return !e.seen && !(e.sets || []).some((s) => s && (s.done || s.locked || s.reopened || s.touched));
 }
 
 /** 🆕 S-13: "You" is sitting this one out (only meaningful with others in it). */
@@ -336,19 +336,70 @@ export function savedSets(e) {
   return (e.sets || []).filter((s) => setIsRecorded(s, e.fields || []));
 }
 
+/* ------------------------------------------------------------------ *
+ * 🆕 2026-12-29 — THE SETS NOBODY FINISHED, asked about once at the end
+ * (docs/workout-screen-plan.md, phase 1B).
+ *
+ * `d.unfinished` holds the answers, `{ [answerKey(name)]: 'out' | 'keep' }`.
+ * ⚠️ It only ever filters the COPIES `savedPeople()` hands out. The draft keeps
+ * every set until the save has landed, and going back to the workout drops the
+ * answers.
+ * ------------------------------------------------------------------ */
+
+/** Everybody Save could write for: whoever is on screen and the rest. */
+const activePeople = (d) => [{ name: d.forName ?? null, entries: d.entries }, ...(d.others || [])]
+  .filter((p) => !(p.name == null && ownerSitsOut(d)));
+
+const answerKey = (name) => (name == null ? 'you' : 'g:' + name);
+
+/**
+ * Finished, or as good as: a finished set reopened with Edit, and a set with a
+ * drop row (its `done` waits for the last drop), are never "not finished".
+ */
+const isFinal = (s) => Boolean(s.done || s.locked || s.reopened || minisOf(s).length);
+
+/**
+ * Who has sets Save would store that nobody finished: `{ name, sets, typed }`
+ * each, `typed` being the ones with a number changed by hand. Empty when no
+ * working set was finished by anybody — then nobody is marking sets, and Save
+ * does what it always did.
+ */
+export function unfinishedPeople(d) {
+  const people = activePeople(d);
+  if (!people.some((p) => (p.entries || []).some((e) => savedSets(e).some((s) => s.done || s.locked || s.reopened)))) return [];
+  return people.map((p) => {
+    const left = (p.entries || []).flatMap(savedSets).filter((s) => !isFinal(s));
+    return { name: p.name, sets: left.length, typed: left.filter((s) => s.touched).length };
+  }).filter((p) => p.sets);
+}
+
+/** The ones still waiting for an answer. */
+export function unansweredPeople(d) {
+  return unfinishedPeople(d).filter((p) => !(d.unfinished || {})[answerKey(p.name)]);
+}
+
+/** Store one person's answer: 'out' (leave out) or 'keep' (count them). */
+export function answerUnfinished(d, name, answer) {
+  d.unfinished = { ...(d.unfinished || {}), [answerKey(name)]: answer };
+}
+
 /**
  * Everybody Save writes, `{ name, entries }` each (name null = the owner), with
  * only the entries it writes: nobody sitting out, no left-out exercises, none
  * without a recorded set. Save, the save screen and every "N sets" read this.
+ * An answer about the unfinished sets wins over "Leave out" on the unopened.
  */
 export function savedPeople(d) {
-  return [{ name: d.forName ?? null, entries: d.entries }, ...(d.others || [])]
-    .filter((p) => !(p.name == null && ownerSitsOut(d)))
-    .map((p) => ({
+  return activePeople(d).map((p) => {
+    const answer = (d.unfinished || {})[answerKey(p.name)];
+    const entries = answer !== 'out' ? (p.entries || [])
+      : (p.entries || []).map((e) => ({ ...e, sets: savedSets(e).filter(isFinal) }));
+    return {
       name: p.name,
-      entries: (p.entries || []).filter((e) => savedSets(e).length
-        && !(d.leaveOutUnopened && isUnopened(e))),
-    }));
+      entries: entries.filter((e) => savedSets(e).length
+        && !(!answer && d.leaveOutUnopened && isUnopened(e))),
+    };
+  });
 }
 
 /** How many sets Save would store from this draft, guests included. */
