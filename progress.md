@@ -36,6 +36,17 @@ now also against **50 famous lifters** (221 lifts; Seid, Eubank, Togi added 2026
 PWA with deploy notice · a temporary note-to-the-developer inbox (`#/notes`, take it out when the
 first users stop being new).
 
+**Wrong numbers and imports 2026-12-29 (`tests/calc-1229` 42, `tests/import-1229` 21; seen failing on
+087ba05):** `ownBestSet` rule 4: a newer, better set takes the seat (a benchmark stands 21 days against a
+long set; same-day back-offs never win) · a plan's fixed reps earn a too-big step with extra reps
+(`earnReps`, progression.js) · `volumeWindow` ignores sessions over a week older than its window · rep
+records are held only for a jump of 10+ · 41.25 kg shows as 41.25 · Strava: metres column, UTC dates →
+this device's day; Cronometer Metric/Unit/Amount files; Fitbod `isWarmup`. Profile/runner max = now, Data
+and records = best ever: meant to differ. **Open, in views-session.js (was locked):** 1) line ~528, first
+dumbbell weight: `weightForReps(oneRepTotal / 2, 10)` for per-hand lifts; 2) line ~891 clamps the reps to
+the plan, so `suggestion.pastPlan`'s extra rep is not pre-filled; 3) ui.js stepper `display()` still
+rounds kg to one decimal. Apple Health is still listed on the import screen but can't be opened.
+
 **Set-loss audit 2026-12-01 (`tests/audit-1201`, 23 checks; 14 fail on 2bc88f9):** a draft from an
 earlier day with worked sets is kept (`staleDraft`; Record "Not saved" row, "was never saved" screen) ·
 an open workout survives its template's deletion (`gone` in SessionView) · `oneAtATime` on save buttons ·
@@ -79,20 +90,7 @@ Nuzzo's table now sets only the band WIDTH (SD/mean). This partly reverses Tim's
 reads drop/myo minis (`allSetsOf`, now in set-types.js) · Profile "usual": whole weeks only, a real 0
 shows "usual 0". NOT changed (Tim's calls): volume attribution, Goals effort wording, D11 bias.
 
-**Visual bug fixes 2026-10-17 (branch fix-visuals, css/app.css + views-social.js `withDot`):** profile
-tile ? sits after its word (was 9px over "shared"/"Friends"; on a phone "shared ?" wraps as one) ·
-`.me-stat.is-off` dims only the dash · laptop Bars rows content-sized (`grid-auto-rows: max-content`:
-names sat 5px into the bar above; now 17px gap, list scrolls inside) and no 2px pane scroll ·
-laptop friend profile: head at top, calendar spans rows 1–12 (bests 241 not 478) · Settings chip
-labels never shrink under their word (<380px the chips wrap) · Choose a goal: refused rows keep the
-chevron's 17px · feed "235 × 8" on the name's baseline. Measured headless WebKit, before/after.
-
-**Runner audit fixes 2026-10-17 (`tests/runner-1017.test.mjs`, chat.md same date):** ± hold-repeat
-can't run away (window-level stop) · set 1's steppers stay still when suggested warm-ups change above
-them · number boxes are `type=text` and select the old number on tap (a typed weight > 5000 lb is
-refused; `MAX_TYPED_LB` in ui.js) · Today's exercises: tap a name to go there · person chips 44px ·
-Auto-guide reserves two caption lines. Left as Tim's: finished vs untouched sets on save, the
-Edit-record restructure, the laptop runner layout, the rest timer.
+**Visual bug fixes and Runner audit fixes 2026-10-17** → `docs/archive/progress-2026-12-29.md`.
 
 **Motion/speed audit 2026-10-17 (`tests/motion-fix.test.mjs`, 14 of 17 seen failing on 3ffe3c3):**
 sw.js serves the cached app after 2 s on a slow network (`NAV_WAIT_MS`; 8 s server → drawn 8.6 s →

@@ -379,3 +379,17 @@ Asked · Decided · Built · Verified how · Open.
   WebKit 393×659 + 1280×800, demo, SW + external hosts blocked: no overflow, no console errors.
 - **Open:** rules NOT deployed (manager) · the 7 pre-existing FAILs on HEAD need a look · wording
   of the new lines is Tim's to change · OneDrive-locked `.git/worktrees/*-base` for the sweep.
+
+## 2026-12-29 · Wrong numbers and broken file imports (builder, branch numbers-1229)
+- **Asked:** Tim: *"I think we can improve our fitness app a lot. There's some issues with usability,
+  calculations, design, and other things"*. This slice: the 8 wrong results two reviewers found, and
+  the bugs in the file importer.
+- **Built:** a clearly better newer set takes over from an old benchmark or a heavier low-rep set
+  (`ownBestSet` rule 4; a benchmark still stands 21 days against a long set) · a fixed-rep plan adds
+  reps until the weight step is earned · weekly volume after a break is averaged from the comeback ·
+  small rep records count straight away · quarter-kilo weights read right · Strava distance and day,
+  Cronometer weigh-ins, Fitbod warm-ups. Nothing stored was rewritten.
+- **Verified how:** `tests/calc-1229` and `tests/import-1229`, seen failing on 087ba05; full plain
+  suite; the live check is in the report to the manager.
+- **Open:** see the Status block in progress.md (runner clamps the extra rep, ui.js kg box, one-arm
+  max tip in views-session.js, the Apple Health line, Fitbod dates).
