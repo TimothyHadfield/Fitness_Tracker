@@ -660,13 +660,13 @@ await group('N', async () => {
   const { repsForWeight } = await import(BASE + 'e1rm.js');
   const { estimateOneRM } = await import(BASE + 'exercise-estimate.js');
   const { muscleStrength } = await import(BASE + 'store.js');
-  const DB = id('Dumbbell Bench Press');
+  const DB = id('Incline Dumbbell Bench Press');   // done by no group above
   await open([DB]);
   const e = draft().entries[0];
   const est = estimateOneRM(BUILT_IN_EXERCISES.find((x) => x.id === DB), (await muscleStrength()).muscles);
   const w = e.sets[0].weight;
   const [here, up] = [w, w + 5].map((x) => repsForWeight(est.oneRM / 2, x));
-  ok(e.opening === 'derived' && here >= 10 && up < 10, `N. first dumbbell bench: ${w} a hand, ${here.toFixed(1)} reps to failure (${w + 5}: ${up.toFixed(1)})`);
+  ok(e.opening === 'derived' && here >= 10 && up < 10, `N. first incline dumbbell bench: ${w} a hand, ${here.toFixed(1)} reps to failure (${w + 5}: ${up.toFixed(1)})`);
 });
 await group('N', async () => {
   // A long note on a small screen: whole lines, and a tap reads it all.
