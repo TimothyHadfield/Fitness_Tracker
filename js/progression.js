@@ -45,16 +45,17 @@
 //
 //    So this module accepts exactly one temporal fact, `daysSinceLast`, and it
 //    is a plain day count measured by the caller — there is still no clock in
-//    here, nothing to compare a deadline against, and no date arithmetic. All
-//    it can do is take a suggestion away: after a long gap the app falls back
-//    to last time's numbers, which is what it did before this feature existed,
-//    and says why in one sentence.
+//    here and nothing to compare a deadline against (historyFor() only counts
+//    the days between two stored sessions). All it can do is take away: after a
+//    gap the app falls back to last time's numbers, and after a long one to
+//    lighter ones, and says why in one sentence.
 //
-//    ⚠️ THE ASYMMETRY IS THE RULE, not a condition attached to one branch. It
-//    invents no deload percentage and prescribes no reduction — a reduction
-//    would be a number nobody has measured (research.md §12.4: the position
-//    stand is silent on coming back from a missed block). It refuses, and a
-//    refusal needs no evidence to be safe. A swept test asserts the property
+//    ⚠️ THE ASYMMETRY IS THE RULE, not a condition attached to one branch.
+//    🔄 Until 2026-12-29 a gap never prescribed a reduction either ("nobody has
+//    measured one"). Studies have, for long breaks, and Tim approved using
+//    them: see COMEBACK below. Under eight weeks off it still only holds. The
+//    way back up afterwards is earned by the session done, never by the
+//    calendar, and stops at the old weight. A swept test asserts the property
 //    directly: across every lift, weight and history, adding a gap of any
 //    length can never produce a suggestion heavier than the same history with
 //    no gap at all.
@@ -171,6 +172,39 @@ export const REP_BANDS = [[3, 5], [6, 8], [8, 12], [12, 15], [15, 20]];
  * acceptable.
  */
 export const LAYOFF_DAYS = 21;
+
+/**
+ * 🆕 2026-12-29 (Tim approved): HOW MUCH LIGHTER TO START AFTER A LONG BREAK.
+ *
+ * What was measured (docs/research.md §12.6 has the links): about four weeks off
+ * costs next to nothing; athletes off for a mean of 7 weeks lost 14.5 %; squat
+ * strength fell 13 % over 30 weeks and 17 % over 24 in two older studies. Lost
+ * strength came back in about half the time it was lost.
+ *
+ * ⚠️ THE ROUND STEPS ARE OURS, fitted to those: 10 % from eight weeks, 20 % from
+ * six months (a little past the measured loss, because it is a first day back).
+ *
+ * `COMEBACK_MAX_DROP` is for small weights: with 5 lb steps a 15 lb dumbbell can
+ * only go to 10, a third off, so it stays put instead.
+ */
+export const COMEBACK = [
+  { days: 182, drop: 0.20 },
+  { days: 56, drop: 0.10 },
+];
+export const COMEBACK_DAYS = COMEBACK[COMEBACK.length - 1].days;
+const COMEBACK_MAX_DROP = 0.25;
+const EMPTY_BAR = 44;   // pounds, just under a 20 kg bar (44.09)
+
+/** One weight after the drop: rounded down to a real step, or unchanged. */
+function lighter(weight, { drop, step, barbell }) {
+  const w = Number(weight);
+  if (!(w > 0)) return weight;
+  const s = Number(step) > 0 ? Number(step) : 5;
+  const least = Math.max(s, w * (1 - COMEBACK_MAX_DROP), barbell && w >= EMPTY_BAR ? EMPTY_BAR : 0);
+  let out = Math.floor((w * (1 - drop)) / s + 1e-6) * s;
+  while (out < least - 1e-6) out += s;
+  return out < w - 1e-6 ? out : w;
+}
 
 export function repRangeFor(reps) {
   const r = Number(reps);
@@ -405,7 +439,36 @@ function scanSessions(sessions, {
  *   else exists (S-09).
  */
 export function historyFor(sessions, opts) {
-  return scanSessions(sessions, opts).map((r) => r.sets);
+  const rows = scanSessions(sessions, opts);
+  const out = rows.map((r) => r.sets);
+  /* 🆕 2026-12-29: WHERE THE LONG BREAKS WERE, counted across EVERY session of
+   * the exercise, not just this workout's: a bench press done last week in
+   * another workout is not a break. Differences between stored days only, so
+   * there is still no clock here. Not enumerable: `history` stays a plain list
+   * of sessions to everything else that reads it.
+   *   since   days from the newest row here to the newest session anywhere
+   *   before  for each row, days off before it (null: nothing earlier) */
+  const days = rows.length
+    ? (sessions || []).filter((s) => s && lastLoggedEntry(s, (opts || {}).exerciseId))
+      .map((s) => dayOf(s.date)).filter((d) => d !== null)
+    : [];
+  const newest = days.reduce((m, d) => Math.max(m, d), -Infinity);
+  Object.defineProperty(out, 'breaks', {
+    value: {
+      since: rows.length && dayOf(rows[0].date) !== null ? newest - dayOf(rows[0].date) : 0,
+      before: rows.map((r) => {
+        const d = dayOf(r.date);
+        const prev = days.reduce((m, x) => (x < d ? Math.max(m, x) : m), -Infinity);
+        return d === null || prev === -Infinity ? null : d - prev;
+      }),
+    },
+  });
+  return out;
+}
+
+function dayOf(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000 : null;
 }
 
 /**
@@ -601,15 +664,60 @@ export function suggestProgression({
     ? (last.topWeight > 0 ? `with ${fmt(last.topWeight)} of help` : 'with no help')
     : (last.topWeight > 0 ? `at ${fmt(last.topWeight)}` : 'at body weight');
 
-  // ── 0. A long gap SUPPRESSES, and that is the only thing time may do ──
+  // ── 0. A long gap HOLDS OR LIGHTENS, and that is all time may do ──
   //
   // ⚠️ Checked before every branch below, so there is no path on which a gap
-  // can reach the load rule at all. What comes back is last time's numbers —
-  // the app's behaviour before progression existed — and a sentence saying so.
-  // It is a refusal, not a prescription: no deload percentage is invented,
-  // because nobody has measured one (research.md §12.4).
+  // can reach the load rule at all. Under COMEBACK_DAYS what comes back is last
+  // time's numbers; past it, a lighter weight with a `note` saying so.
   const gap = Number(daysSinceLast);
+  const breaks = (history && history.breaks) || { since: 0, before: [] };
   if (Number.isFinite(gap) && gap >= LAYOFF_DAYS) {
+    // Somebody who does a lift every nine weeks has already had the drop once;
+    // a second would walk them down for good.
+    const off = gap - (breaks.since || 0);
+    const tier = COMEBACK.find((t) => off >= t.days);
+    const hadIt = breaks.before[0] >= COMEBACK_DAYS && breaks.before[0] >= off * 0.75;
+    if (tier && !hadIt && !weightless && !unpriced && last.topWeight > 0) {
+      const ease = {
+        drop: tier.drop,
+        step: Number(step) > 0 ? Number(step) : 5,
+        barbell: Boolean(exercise && exercise.equipment === 'Barbell'),
+        // Body-weight and assist lifts move by pounds, not by a share of the belt.
+        byPounds: assisted || bodyBase > 0,
+      };
+      // On a pull-up or a dip the drop is a share of the whole load, so it comes
+      // off the belt first and stops at body weight. On an assist machine it is
+      // more help, and always less help than the lifter weighs.
+      let to;
+      if (assisted) {
+        to = Math.ceil((bodyBase - resistance * (1 - ease.drop)) / ease.step - 1e-6) * ease.step;
+        while (bodyBase - to < resistance * (1 - COMEBACK_MAX_DROP) - 1e-6) to -= ease.step;
+        to = Math.max(to, last.topWeight);
+      } else if (bodyBase > 0) {
+        to = Math.max(0, Math.floor((resistance * (1 - ease.drop) - bodyBase) / ease.step + 1e-6) * ease.step);
+      } else {
+        to = lighter(last.topWeight, ease);
+      }
+      if (!sameWeight(to, last.topWeight)) {
+        const weeks = Math.round(off / 7);
+        const cut = Math.max(1, Math.round((Math.abs(last.topWeight - to) / resistance) * 100));
+        return {
+          fromWeight: last.topWeight,
+          fromReps: last.repsAtTop,
+          range,
+          compound: isCompound(exercise),
+          kind: 'layoff',
+          daysSinceLast: gap,
+          weight: to,
+          reps: last.repsAtTop,
+          ease,
+          note: `${cut}% lighter after ${weeks} weeks off`,
+          headline: assisted ? `${fmt(to)} of help to start back` : `${fmt(to)} to start back`,
+          why: `It has been about ${weeks} weeks, so this starts ${cut}% lighter. `
+            + 'Get your reps and the weight climbs back quickly.',
+        };
+      }
+    }
     return {
       fromWeight: weightless ? null : last.topWeight,
       fromReps: last.repsAtTop,
@@ -623,6 +731,42 @@ export function suggestProgression({
       why: `It has been about ${Math.round(gap / 7)} weeks since you last did this one, so this is `
         + 'what you last did rather than a step up. Take it from wherever it feels right today.',
     };
+  }
+
+  // ── 0'. THE WAY BACK UP AFTER A LIGHTER START (2026-12-29) ──
+  //
+  // The two-sessions rule would take months to regain weight the lifter already
+  // had, and measured strength returns in about half the time it was lost. So
+  // while they are under their old weight, each session that makes the old reps
+  // earns half the distance back. Never past the old weight: from there the
+  // ordinary rule takes over.
+  const cameBack = breaks.before.findIndex((d) => d >= COMEBACK_DAYS);
+  const old = cameBack >= 0 ? sessionSummary(history[cameBack + 1]) : null;
+  if (old && !weightless && !unpriced) {
+    const away = (old.topWeight - last.topWeight) * (assisted ? -1 : 1);
+    const plan = givenRange(planRange);
+    const need = Math.min(old.repsAtTop, plan ? plan[0] : Infinity);
+    if (away > EPS && last.repsAtTop >= need) {
+      const s = Number(step) > 0 ? Number(step) : 5;
+      const up = Math.min(away, Math.max(s, Math.ceil(away / 2 / s - 1e-6) * s));
+      const to = last.topWeight + (assisted ? -up : up);
+      return {
+        fromWeight: last.topWeight,
+        fromReps: last.repsAtTop,
+        range,
+        compound: isCompound(exercise),
+        resistance,
+        kind: 'load',
+        comeback: true,
+        weight: to,
+        reps: last.repsAtTop,
+        addedWeight: assisted ? -up : up,
+        pct: Math.round((up / resistance) * 1000) / 10,
+        headline: `back up to ${fmt(to)}${assisted ? ' of help' : ''}`,
+        why: `You got your reps after the break, so this moves back toward the ${fmt(old.topWeight)} `
+          + `${assisted ? 'of help ' : ''}you used before it.`,
+      };
+    }
   }
 
   // ── 0a. THE REP CEILING — the terminal state this rule did not have ──
@@ -1031,11 +1175,22 @@ export function suggestProgression({
 export function applySuggestion(sets, suggestion) {
   const rows = (sets || []).map((s) => ({ ...s }));
   if (!suggestion) return rows;
-  // ⚠️ A lay-off suggestion changes NOTHING. It exists to say why the numbers
-  // are last time's; writing anything at all would make it a prescription,
-  // which is precisely what the header rule forbids. Explicit rather than
-  // relying on the arithmetic below happening to be a no-op.
-  if (suggestion.kind === 'layoff') return rows;
+  // ⚠️ A lay-off that only HOLDS changes nothing. One that starts lighter takes
+  // the whole ramp down with it (warm-ups and back-offs too, or a 95 lb warm-up
+  // could end up above the working set), and never touches the reps.
+  if (suggestion.kind === 'layoff') {
+    if (!suggestion.ease) return rows;
+    const { weight: to, fromWeight: from, ease } = suggestion;
+    for (const s of rows) {
+      if (sameWeight(s.weight, from)) s.weight = to;
+      else if (Number(s.weight) > 0) {
+        s.weight = ease.byPounds
+          ? Math.max(0, Number(s.weight) + to - from)
+          : Math.min(to, lighter(s.weight, ease));
+      }
+    }
+    return rows;
+  }
   for (const s of rows) {
     // No load anywhere — every set is the working set, and only reps move.
     if (suggestion.fromWeight === null) {
@@ -1075,10 +1230,9 @@ export function applySuggestion(sets, suggestion) {
  * fit inside, why reading the calendar would be backwards, what a lay-off does,
  * and that every number is only ever a proposal. All of it is WHY.
  *
- * 🛑 AND THE LAY-OFF REFUSAL MOVED WITHOUT BEING SOFTENED — *"it will not tell
- * you to go lighter either, because nobody has measured by how much"*, word for
- * word. A refusal behind a ? is still stated; a refusal reworded is not the same
- * refusal. `tests/goals.test.mjs` reads it out of the new field.
+ * 🔄 The lay-off line used to end "it will not tell you to go lighter either,
+ * because nobody has measured by how much". Since 2026-12-29 the app does start
+ * lighter after a long break (COMEBACK above), so the line says that instead.
  */
 /* 🔄 TWO LINES SINCE 2026-09-27 (words W-14). Both kept word for word: they
  * are the safety claim, and render.test reads them on the screen. The third
@@ -1097,12 +1251,11 @@ export const PROGRESSION_WHY = [
   + 'position stand recommends, and the reps drop back to the bottom.',
   'Why the calendar is kept out of it. A suggestion that read your deadline would push hardest on '
   + 'somebody coming back from two weeks off, which is exactly backwards.',
-  // ⚠️ Word for word as it was on the screen. It is the one place a clock
-  // touches a weight, and the reader deserves to know which direction it can
-  // push. See rule 2 in this file's header.
-  'Time can only ever take a step away. If it has been weeks since you last did a lift, the app '
-  + 'offers what you last did instead of a step up — and it will not tell you to go lighter either, '
-  + 'because nobody has measured by how much.',
+  // The one place a clock touches a weight, and the reader deserves to know
+  // which direction it can push. See rule 2 in this file's header.
+  'Time can only ever take weight away. After three weeks off a lift, the app offers what you last '
+  + 'did instead of a step up. After eight weeks it starts about 10 % lighter, and after six months '
+  + 'about 20 %. Then it climbs back to your old weight in a few sessions.',
   'And it only ever proposes. Every number is pre-filled and editable, and there is a one-tap way '
   + 'back to last time\'s numbers on the exercise itself.',
 ];

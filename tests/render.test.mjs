@@ -4158,10 +4158,8 @@ ok(!data.querySelector('.rep-target'),
   const wHelp = document.querySelector('.help-pop').textContent;
   ok(/2–10 %/.test(wHelp) && /ACSM/.test(wHelp),
      'which carries the band a step has to land inside, and whose it is');
-  ok(/only ever take a step away/.test(wHelp)
-     && /nobody has measured by how much/.test(wHelp),
-     '🛑 AND THE LAY-OFF REFUSAL WORD FOR WORD — a refusal behind a ? is still stated, and a '
-     + 'refusal reworded is not the same refusal');
+  ok(/only ever take weight away/.test(wHelp) && /10 % lighter/.test(wHelp),
+     '🛑 AND WHAT A LONG BREAK DOES TO THE WEIGHT (it starts lighter since 2026-12-29)');
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await settle();
 

@@ -703,8 +703,10 @@ rate a muscle through the real pipeline.
 ### 12.10 Still not done
 
 - **The verdict (Phase 3)** is unchanged and still gated on the estimator.
-- **Nothing proposes a reduction, ever.** A lay-off withholds; it does not deload. That is a real
-  limitation and it is the same one the source has.
+- 🔄 ~~**Nothing proposes a reduction, ever.** A lay-off withholds; it does not deload.~~ Since
+  2026-12-29 (Tim approved it) 8 weeks off starts about 10 % lighter and 6 months about 20 %, then
+  climbs half the way back each session that makes its reps (`COMEBACK`, `docs/research.md` §12.6).
+  Three to eight weeks off still only holds.
 - **The gap is measured per exercise, not per muscle or per programme.** Somebody who swapped barbell
   rows for dumbbell rows for six weeks reads as away from barbell rows, because that is what the
   history says.
