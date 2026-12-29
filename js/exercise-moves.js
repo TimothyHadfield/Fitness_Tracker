@@ -48,7 +48,6 @@ export const MOVES = {
   'bulgarian-split-squat--quads': 'dumbbell-bulgarian-split-squat',
   // Hamstrings
   'romanian-deadlift--hamstrings': 'barbell-romanian-deadlift',
-  'lying-leg-curl--hamstrings': 'lying-leg-curl',
   'seated-leg-curl--hamstrings': 'seated-leg-curl',
   // Glutes
   'hip-thrust--glutes': 'barbell-hip-thrust',

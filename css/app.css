@@ -3283,6 +3283,9 @@ a.seg {
  * the switch or an arrow is tapped.
  * ================================================================== */
 .ex-label-3d > svg { flex: none; color: var(--ink-faint); }
+/* A bigger place to tap than the ink, as the icon buttons have. */
+.ex-label-3d { position: relative; }
+.ex-label-3d::before { content: ''; position: absolute; inset: -7px -6px; }
 
 .ex3d,
 .ex3d-x {

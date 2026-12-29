@@ -271,7 +271,7 @@ export class ExercisePlayer {
       this.change = this.weights[to] === 1 ? null : { from: { ...this.weights }, to, time: 0 }
     }
     const guide = mistake && this.loaded.skin.clip.header.guides?.[mistake.id]
-    const view = guide ? this.view(guide) : this.home
+    const view = guide ? this.near(guide) : this.home
     if (view) this.go(view)
     this.repaint()
     this.wake()
@@ -423,6 +423,16 @@ export class ExercisePlayer {
     }
   }
 
+  /** A mistake, from its own side but only half as close: right up to it, a phone cut the head off. */
+  private near(guide: Framing): View {
+    const [close, home] = [this.view(guide), this.home!]
+    return {
+      target: close.target.lerp(home.target, 0.5),
+      from: close.from,
+      distance: Math.max(close.distance, (close.distance + home.distance) / 2),
+    }
+  }
+
   private look({ target, from, distance }: View) {
     this.controls.target.copy(target)
     this.camera.position.copy(target).addScaledVector(from, distance)
@@ -447,7 +457,7 @@ export class ExercisePlayer {
       this.home = this.view(header.camera)
       const guide = this.mistake && header.guides?.[this.mistake.id]
       this.move = null
-      this.look(guide ? this.view(guide) : this.home)
+      this.look(guide ? this.near(guide) : this.home)
     }
     this.wake()
   }
