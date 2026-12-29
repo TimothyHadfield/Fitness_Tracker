@@ -1164,6 +1164,9 @@ ok(select && select.options[0].textContent !== 'Body weight',
 
 // The exercise chart itself, drawn for the first time now that the container
 // has a measurable size.
+// Waited for, up to 3 s: the first one takes 150 to 275 ms on a busy laptop
+// (measured 2026-12-29), and settle() is 30.
+for (let i = 0; i < 100 && !data.querySelector('svg.chart'); i++) await settle();
 const exChart = data.querySelector('svg.chart');
 ok(Boolean(exChart), 'the exercise line chart draws an SVG');
 ok(exChart && exChart.querySelectorAll('.grid-line').length >= 3, 'it has gridlines and axis labels');
