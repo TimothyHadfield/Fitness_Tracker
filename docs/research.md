@@ -1434,6 +1434,21 @@ what the app says out loud:
    about never raising a weight because a deadline is approaching — and it gives that refusal a
    position-stand citation it did not have.
 
+### 12.6 How much strength a long break costs 🟡 (added 2026-12-29)
+
+What `COMEBACK` in `js/progression.js` is fitted to: 10 % lighter from 8 weeks off, 20 % from 6 months.
+
+| Break | Measured | Source |
+|---|---|---|
+| up to 4 weeks | trivial loss (g < 0.2) | Bosquet 2013, 103 studies, read through [Stronger by Science](https://www.strongerbyscience.com/detraining/) |
+| ~3 weeks; mean 7.2 ± 5.8 weeks | held; −14.5 % | [football-code review](https://pubmed.ncbi.nlm.nih.gov/23529287/), trained athletes |
+| 24 weeks; 30 weeks | −17 %; squat −13 % | older studies, read through [Stronger by Science](https://www.strongerbyscience.com/returning-to-training/), which itself suggests ~75 % of old maxes after ~3 months |
+| coming back | regained in about half the time off; 10 weeks off, back in ~5 | same two pages; [Halonen 2024](https://pubmed.ncbi.nlm.nih.gov/39364857/) |
+
+⚠️ **The round steps are ours.** The losses are averages of maxes, not of working weights, and no source
+gives a starting percentage by weeks. The [NSCA return-to-training paper](https://www.nsca.com/about-us/position-statements/safe-return-to-training/)
+cuts total work in the first weeks (its full text could not be opened, so nothing is taken from it).
+
 ---
 
 ## 11. Strength standards and percentile ranking

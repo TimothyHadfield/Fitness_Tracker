@@ -213,8 +213,9 @@ ok(vs.TYPO_WARN_RATIO === 1.25, `E-8: TYPO_WARN_RATIO is 1.25 (was ${vs.TYPO_WAR
   const w = await benchWorkout({ sets: 2, targets: [100, 100], history: [[225, 5], [225, 5]], ago: 99 });
   const run = await mount(SessionView(w.id)); await settleN(4);
   const ws = loadDraft().entries[0].sets.map((s) => s.weight);
-  ok(ws.every((x) => x <= 225), `EA-5: 99 days off after 225 × 5, a 100 % plan stays ≤ 225 (${ws})`);
-  ok(/held at last time's 225 lbs after the break/.test(text(run)), 'EA-5: and the plan line says why');
+  // 🔄 2026-12-29: 99 days off starts 11 % lighter, so the plan is capped at that.
+  ok(ws.every((x) => x === 200), `EA-5: 99 days off after 225 × 5, a 100 % plan starts back at 200 (${ws})`);
+  ok(/after (the break|14 weeks off)/.test(text(run)), 'EA-5: and the plan line says why');
 }
 
 /* ============ R-4 / I-5: a deleted set can be put back ============ */

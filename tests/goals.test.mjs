@@ -1139,7 +1139,7 @@ ok(longGap.weight === 100 && longGap.reps === 12,
 ok(/rather than a step up/.test(longGap.why),
    'and it says so in one sentence rather than silently withholding');
 ok(!/%|lighter|drop|reduce|deload/i.test(longGap.why),
-   '⚠️ and prescribes NO reduction — nobody has measured one, so it refuses rather than inventing');
+   '⚠️ and prescribes NO reduction at six weeks — that starts at eight (comeback-1229.test.mjs)');
 // ⚠️ Tested against a set list the lay-off's own numbers would OVERWRITE, not
 // against the history it came from. Handed [100 x 3] with a lay-off carrying 12
 // reps, the general path's "never lower the reps" rule would happily write 12 —
@@ -1499,11 +1499,10 @@ ok(PROGRESSION_WHY.some((t) => /deadline/.test(t) && /backwards/.test(t)),
    'the ? says why — a deadline-driven suggestion would push hardest on somebody coming back');
 ok(PROGRESSION_WHY.some((t) => /only ever proposes/.test(t)),
    'and that it proposes rather than imposes, which is the other half of §8.2');
-ok(PROGRESSION_WHY.some((t) => /only ever take a step away/.test(t)
-   && /nobody has measured by how much/.test(t)),
-   '🛑 and that time can only withhold — including that it will not tell you to go lighter, because '
-   + 'that would be a number nobody has measured. WORD FOR WORD: a refusal reworded is not the '
-   + 'same refusal');
+// 🔄 2026-12-29: a long break now starts lighter (Tim approved it), so the line
+// says so. tests/comeback-1229.test.mjs has the behaviour.
+ok(PROGRESSION_WHY.some((t) => /only ever take weight away/.test(t) && /10 % lighter/.test(t)),
+   '🛑 and that time can only take weight away, and by how much after a long break');
 ok(PROGRESSION_WHY.some((t) => /2–10 %/.test(t) && /ACSM/.test(t)),
    'and the band a step has to land inside, with whose it is');
 
