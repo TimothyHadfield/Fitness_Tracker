@@ -3753,6 +3753,8 @@ export async function SessionView(workoutId) {
     if (refreshWorkoutSheet) refreshWorkoutSheet();
     // An empty workout has nothing to guide through yet (wave 2).
     if (guideToggle) guideToggle.disabled = !state.entries.length;
+    // 🆕 2026-12-29: the Auto-guide is a view of the same draft too.
+    if (guide) guide.sync();
   }
   let guideToggle = null;
 
@@ -4676,6 +4678,7 @@ export async function SessionView(workoutId) {
     function jumpTo(i) {
       const at = steps().findIndex((s) => s.entryIndex === i || (s.members || []).includes(i));
       close();
+      if (guide && guide.active()) { guide.openExercise(i); return; }
       if (at >= 0 && at !== state.index) goToStep(at);
     }
 
@@ -6039,7 +6042,10 @@ export async function SessionView(workoutId) {
     startRest,
     // The thin workout progress bar stays on show (2026-09-27 review): the
     // guide repaints it as it moves.
-    hide: [peopleBar, pane, footer],
+    hide: [pane, footer],
+    // The pills stay while there is more than one person (2026-12-29).
+    peopleBar,
+    openExercises: () => openWorkoutSheet(),
     renderProgress,
     captions: captionParts,
     captionData: () => captionDataFor(state.forName),

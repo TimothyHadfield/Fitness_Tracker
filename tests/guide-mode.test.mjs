@@ -924,7 +924,7 @@ const rowText = (n) => (n ? [...n.children].map((c) => c.textContent).join(' ').
   const ws = () => entriesOf(null)[0].sets.map((s) => s.weight).join();
   ok(ws() === '225,225,225', `the carry: 225 on set 1 → later untouched sets take it (${ws()})`);
   const r3 = listRows()[warmN + 2];
-  ok(/225 lbs × 5/.test(rowText(r3)), `the list updates live (set 3: "${rowText(r3)}")`);
+  ok(/225×5/.test(rowText(r3)), `the list updates live (set 3: "${rowText(r3)}")`);
   nextBtn().click(); await settle();
   ok(/Set 2 of 3/.test(where()) && val(0) && val(0).value === '225', 'set 2 opens on the carried 225');
   ok(/✓/.test(rowText(listRows()[warmN])), `set 1 is ticked in the list ("${rowText(listRows()[warmN])}")`);

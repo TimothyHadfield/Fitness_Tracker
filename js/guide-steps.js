@@ -350,6 +350,37 @@ export function startStep(d) {
   return last ? nextStep(d, asStep(name, last)) : anyOpen(people, selfFirst);
 }
 
+/**
+ * 🆕 2026-12-29: the active person's OWN step after a tap on their pill: the
+ * first unfinished one on the exercise they are on, then anywhere in their
+ * list, else the last one they finished. Never somebody else's (startStep hands
+ * the turn on when this person is done here).
+ */
+export function personStep(d) {
+  const entries = d.entries || [];
+  const name = nameOf(d.forName);
+  const walk = stepsFor(entries.map((e) => ({ sets: (e.sets || []).length, group: e.group })));
+  const st = walk[Math.max(0, Math.min(Number(d.index) || 0, walk.length - 1))];
+  if (!st) return null;
+  const open = firstOpen(entries, st.entryIndex);
+  if (open) return asStep(name, open);
+  for (let i = 0; i < entries.length; i = blockRange(entries, i)[1]) {
+    const it = firstOpen(entries, i);
+    if (it) return asStep(name, it);
+  }
+  const items = blockItems(entries, st.entryIndex);
+  return items.length ? asStep(name, items[items.length - 1]) : null;
+}
+
+/** Where a tap on exercise `i` lands: ITS first unfinished step (in a superset
+ * that member's own), else its first working set, finished. */
+export function exerciseStep(d, i) {
+  const entries = d.entries || [];
+  const mine = blockItems(entries, i).filter((it) => it.entryIndex === i);
+  const it = mine.find((x) => !itemDone(entries, x)) || mine.find((x) => x.kind === 'set');
+  return it ? asStep(nameOf(d.forName), it) : null;
+}
+
 /** The row a step points at (a working set, one of its drops, or a warm-up), or null. */
 export function targetOf(d, cur) {
   const p = peopleInOrder(d).find((x) => x.name === nameOf(cur.name));

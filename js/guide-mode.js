@@ -90,6 +90,19 @@
 //     isTypo(entry, ex, row)              — is this weight one it would hold
 //     carry(entry, i, repaint)            — the weight carry, unless it is a slip
 //     offerUndo(message, restore, then)   — the toast with Undo
+//     peopleBar                           — the people pills, kept on screen
+//                                           while there is more than one person
+//     openExercises()                     — the "Today's exercises" sheet
+//
+// 🆕 2026-12-29, THE TAPPABLE GUIDE (docs/workout-screen-plan.md, phase 1):
+//   • the set list is a row of buttons, and a tap opens that set (`openStep`);
+//   • a FINISHED step, however it was reached, shows its numbers with no ±
+//     until its small Edit (`locked()`); the big button always moves you on,
+//     back to the set you left (`ahead`), and nothing about it is un-finished;
+//   • `renderAll()` in the runner ends with `sync()`, so a pill, the exercises
+//     sheet or an Undo repaints this screen on the right person and lift;
+//   • the steppers hang from the bottom of the body, so no line above them,
+//     and no missing picture, can move them.
 
 import { el, icon, setChildren, toast, stepper, fmtSet } from './ui.js';
 import { LOAD_LABEL, loggingNoteFor, bodyWeightFractionFor, plateLoadFor } from './exercises.js';
@@ -100,6 +113,7 @@ import { barView } from './bar-view.js';
 import {
   startStep, nextStep, prevStep, lastStep, peekNext, markDone, stepWords, nextLabel, targetOf,
   walkIndexFor, blockItems, itemDone, sameStep, ensureDrop, skipStep, carryWeight,
+  personStep, exerciseStep, peopleInOrder,
 } from './guide-steps.js';
 
 /** A second Next inside this many ms of the last is the same tap (a double tap
@@ -114,6 +128,13 @@ function endsTurn(entries, step) {
 }
 
 const isDoneSet = (s) => Boolean(s && (s.done || s.locked));
+const nameOf = (n) => (n == null ? null : n);
+/** The same place AND the same person. */
+const same = (a, b) => sameStep(a, b) && nameOf(a.name) === nameOf(b.name);
+/** A set's numbers for a small button: `fmtSet()` without the unit, which the
+ * stepper below names. */
+const shortSet = (s, fields, loadType) => fmtSet(s, fields, loadType)
+  .replace(` ${units.units()}`, '').replace(/\s*×\s*/g, '×').replace(/\s+/g, ' ');
 
 /**
  * How big the number in a box can be and still fit it (2026-09-27 review:
@@ -186,7 +207,7 @@ export function attachGuide(ctx) {
   const assistLine = el('div', { class: 'assist-readout guide-assist', hidden: true });
   // The whole bar, big (Tim, 2026-09-27) — kept across steps so plates move.
   const bar = barView();
-  const body = el('div', { class: 'guide-body' }, where, exName, exNote, bar.node, steps, assistLine);
+  const body = el('div', { class: 'guide-body' }, where, exName, exNote, bar.node, assistLine, steps);
   const nextBtn = el('button', { class: 'btn primary lg guide-next', type: 'button', onClick: () => advance() });
   // Always in the footer, disabled when there is nothing before: it never
   // appears or vanishes, so Next never changes width under a thumb.
@@ -198,17 +219,31 @@ export function attachGuide(ctx) {
   let ahead = [];   // the steps backed out of, nearest last
   let lastNext = -Infinity;   // when Next last moved the guide on
   let restNode = null;        // the runner's rest bar, if it is on
-  // The strip across the top: this exercise's sets (left), and Swap / Skip /
-  // + Set (right). + Set keeps its slot when it is not offered (`is-idle`,
+  let editing = false;        // a finished step whose Edit was tapped
+  let curEntry = null;        // the entry on screen, to find it again after a reorder
+  let order = [];             // everybody's entries as they stood at the last step
+  let wasOut = false;         // "You" sitting out, at the last step
+  let busy = false;           // inside apply(): the runner's repaint is ours
+  // This exercise's sets, one button each, and under them Swap / Skip / + Set
+  // and Exercises. + Set keeps its slot when it is not offered (`is-idle`,
   // visibility only), so nothing beside it moves when it comes and goes.
-  const setsList = el('div', { class: 'guide-sets', role: 'list', 'aria-label': 'Sets of this exercise' });
+  const setsList = el('div', { class: 'guide-sets', role: 'group', 'aria-label': 'Sets of this exercise' });
   const pill = (cls, label, aria, onClick, glyph) => el('button', {
     class: `swap-btn pill-action guide-act ${cls}`, type: 'button', 'aria-label': aria, onClick,
   }, glyph ? icon(glyph, 15) : null, label);
   const addBtn = pill('guide-addset', 'Set', 'Add one more set', () => addOne(), 'plus');
   const swapBtn = pill('guide-swap', 'Swap', 'Swap this exercise — machine taken', () => swapNow(), 'swap');
   const skipBtn = pill('guide-skip', 'Skip', 'Skip this set — leave it unrecorded', () => advance({ skip: true }));
-  const top = el('div', { class: 'guide-top' }, setsList, el('div', { class: 'guide-acts' }, addBtn, swapBtn, skipBtn));
+  const listBtn = pill('guide-list', 'Exercises', 'See every exercise in today’s workout', () => {
+    commitTyping(node);
+    ctx.openExercises();
+  }, 'list');
+  const editBtn = el('button', {
+    class: 'swap-btn pill-action guide-edit', type: 'button', 'aria-label': 'Edit this finished set',
+    onClick: () => { editing = true; paint(); },
+  }, 'Edit');
+  const top = el('div', { class: 'guide-top' }, setsList,
+    el('div', { class: 'guide-acts' }, swapBtn, skipBtn, addBtn, ctx.openExercises ? listBtn : null));
   const node = el('div', { class: 'guide', hidden: true }, top, el('div', { class: 'guide-scroll' }, body), foot);
 
   const toggle = el('button', {
@@ -232,18 +267,24 @@ export function attachGuide(ctx) {
    * Point the runner's own fields at `step`, switching person if needed.
    * `forward` (every move but Back): an exercise about to be opened gets its
    * suggested warm-ups first (the runner's rule, `ctx.prepare`), and a working
-   * set with warm-ups still to do opens on the first of them instead.
+   * set with warm-ups still to do opens on the first of them instead, unless
+   * it was asked for by name (`direct`: a tap on that very set).
    */
-  function apply(step, { forward = true } = {}) {
+  function apply(step, opts) {
+    busy = true;
+    try { put(step, opts); } finally { busy = false; }
+  }
+  function put(step, { forward = true, direct = false, walk = true } = {}) {
     const state = S();
     const before = cur;
+    editing = false;
     if ((step.name == null ? null : step.name) !== (state.forName == null ? null : state.forName)) {
       ctx.switchTo(step.name);
     }
     const st = S();
     const e = st.entries[step.entryIndex];
     if (e && forward && ctx.prepare) ctx.prepare(e);
-    if (e && forward && step.kind === 'set' && e.group == null && !(e.sets || []).some(isDoneSet)) {
+    if (e && forward && !direct && step.kind === 'set' && e.group == null && !(e.sets || []).some(isDoneSet)) {
       const w = (Array.isArray(e.warmups) ? e.warmups : []).findIndex((x) => !x.done && !x.skipped);
       if (w >= 0) step = { name: step.name, entryIndex: step.entryIndex, kind: 'warm', index: w };
     }
@@ -251,8 +292,9 @@ export function attachGuide(ctx) {
     if (i >= 0) {
       st.index = i;
       // A new exercise moves everybody, as the runner's Next exercise does.
+      // Opening somebody's list from their pill moves nobody.
       const beforeEx = before && before.exerciseId;
-      if (ctx.syncWalk && e && beforeEx !== e.exerciseId) ctx.syncWalk(i);
+      if (ctx.syncWalk && e && beforeEx !== e.exerciseId && walk) ctx.syncWalk(i);
     }
     if (e) {
       if (step.kind === 'warm') {
@@ -269,8 +311,77 @@ export function attachGuide(ctx) {
       e.editing = true;
     }
     cur = { ...step, exerciseId: e ? e.exerciseId : null };
+    curEntry = e || null;
+    order = everyEntry();
+    wasOut = youAreOut();
     ctx.save();
     if (ctx.renderProgress) ctx.renderProgress();
+  }
+
+  const everyEntry = () => peopleInOrder(S()).flatMap((p) => p.entries);
+  const youAreOut = () => Boolean(peopleInOrder(S())[0].out);
+
+  /** Finished, and not being edited: numbers only, no ±. A skipped step is not
+   * finished, so it opens ready to be done after all. */
+  function locked(step = cur) {
+    if (!step || (editing && step === cur)) return false;
+    const row = targetOf(S(), step);
+    return Boolean(row && !row.skipped && itemDone(peopleInOrder(S())
+      .find((p) => p.name === nameOf(step.name)).entries, step));
+  }
+
+  /** Go to `step` because it was asked for. The big button then comes back to
+   * the unfinished set you were on (`home`), however many taps ago that was. */
+  function openStep(step, { home = true } = {}) {
+    if (!step || (cur && same(step, cur))) return;
+    const from = ahead[0] || (cur && !locked() ? cur : null);
+    if (cur) trail.push(cur);
+    ahead = home && from && !same(from, step) ? [from] : [];
+    apply(step, { direct: true });
+    paint();
+  }
+
+  /** An exercise tapped in the exercises sheet. */
+  function openExercise(i) {
+    commitTyping(node);
+    const e = S().entries[i];
+    if (!e || (cur && cur.entryIndex === i)) return;
+    if (ctx.prepare) ctx.prepare(e);
+    const step = exerciseStep(S(), i);
+    if (step) openStep(step, { home: locked(step) });
+  }
+
+  /** The runner repainted: somebody else's pill, the exercises sheet, an Undo. */
+  function sync() {
+    if (busy || !active()) return;
+    showPeople();
+    const state = S();
+    const moved = everyEntry();
+    if (moved.length !== order.length || moved.some((e, i) => e !== order[i])) { trail = []; ahead = []; }
+    order = moved;
+    if (cur && nameOf(state.forName) !== nameOf(cur.name)) {
+      const to = personStep(state);
+      if (to) {
+        trail.push(cur); ahead = [];
+        apply(to, { walk: false });
+        paint();
+        return;
+      }
+    }
+    const at = curEntry ? state.entries.indexOf(curEntry) : -1;
+    // Sitting out just now: the turn goes to whoever is training.
+    if (!cur || at < 0 || (youAreOut() && !wasOut && cur.name == null)) { refresh(); return; }
+    wasOut = youAreOut();
+    if (at !== cur.entryIndex) {
+      cur = { ...cur, entryIndex: at };
+      const i = walkIndexFor(state.entries, cur);
+      if (i >= 0) { state.index = i; ctx.save(); if (ctx.renderProgress) ctx.renderProgress(); }
+    }
+    if (!targetOf(state, cur)) { refresh(); return; }
+    // Never under somebody's typing.
+    const t = document.activeElement;
+    if (t && t.tagName === 'INPUT' && steps.contains(t)) return;
+    paint();
   }
 
   function paint() {
@@ -288,6 +399,9 @@ export function attachGuide(ctx) {
       paintTop();
       return;
     }
+    // The step these controls belong to, whatever is on screen when they answer.
+    const here = cur;
+    const shut = locked();
     const entry = state.entries[cur.entryIndex];
     const ex = ctx.exMap.get(entry.exerciseId);
     const words = stepWords(state, cur);
@@ -312,9 +426,11 @@ export function attachGuide(ctx) {
         ? { class: 'session-ex-meta warm-general', text: lines.stretch }
         : { class: 'session-ex-meta warm-general', text: ' ', 'aria-hidden': 'true' })
       : null;
+    // "Last time" (and why today differs) first: it is the line that must show
+    // when a long coach's note leaves room for little else (2026-12-29).
     const noteNodes = [
       how ? el('div', { class: 'guide-how', text: how }) : null,
-      lines.note, stretch, lines.targets, lines.repPlan, lines.last, lines.opening,
+      lines.last, lines.note, stretch, lines.targets, lines.repPlan, lines.opening,
     ].filter(Boolean);
     setChildren(exNote, ...noteNodes);
     exNote.hidden = !noteNodes.length;
@@ -381,12 +497,14 @@ export function attachGuide(ctx) {
             delete ownerSet.skipped;
             ownerSet.touched = true;
           }
-          // "Carry the change" — the runner's rule (`carryWeight`).
-          if (f === 'weight' && cur.kind === 'set') {
-            if (ctx.carry) ctx.carry(entry, cur.index, paintSets);
-            else carryWeight(entry, cur.index);
+          // "Carry the change" — the runner's rule (`carryWeight`). Correcting
+          // a set already done changes that set and no other (2026-12-29).
+          if (f === 'weight' && here.kind === 'set' && !isDoneSet(ownerSet) && !minisOf(ownerSet).length) {
+            if (ctx.carry) ctx.carry(entry, here.index, paintSets);
+            else carryWeight(entry, here.index);
           }
           ctx.save();
+          if (cur !== here) return;
           paintSets();
           paintCaps();
           if (f === 'weight') { drawBar(v); paintAssist(v); }
@@ -408,9 +526,16 @@ export function attachGuide(ctx) {
           if (Number.isFinite(typed) && typed >= 0) drawBar(units.fromDisplay(typed));
         });
       }
+      // A finished step: the number alone. The ± keep their places, unseen.
+      if (shut) {
+        for (const b of s.node.querySelectorAll('.step-btn')) b.disabled = true;
+        if (box) { box.readOnly = true; box.tabIndex = -1; }
+      }
       return s.node;
     });
     setChildren(steps, ...nodes);
+    steps.classList.toggle('is-shut', shut);
+    if (shut && nodes[0]) nodes[0].querySelector('.stepper-controls').append(editBtn);
     // Measured once they are on the page (the step-down needs a width).
     for (const b of fitted) fitBox(b);
     paintCaps();
@@ -426,54 +551,91 @@ export function attachGuide(ctx) {
         }
       }).catch(() => {});
     }
-    setLabel(nextLabel(state, cur, aheadStep() || peekNext(state, cur)));
+    // Finishing a working set puts its own warm-ups behind you, so the button
+    // never promises to go back to one.
+    const to = aheadStep();
+    const past = to && to.kind === 'warm' && cur.kind !== 'warm'
+      && to.entryIndex === cur.entryIndex && nameOf(to.name) === nameOf(cur.name);
+    setLabel(nextLabel(state, cur, (!past && to) || peekNext(state, cur)));
     setBack();
     paintTop();
   }
 
   /**
-   * The corner list: every set of the exercise on screen, for the person on
-   * screen — the runner's own rows in miniature (W for a warm-up, ↳ for a
-   * drop, `fmtSet()` for the numbers, so units, "/side" and time read the
-   * same). Done ✓, the current one marked, the rest quieter; a skipped one is
-   * struck through. Repainted on every change, so a carry shows at once.
+   * The set buttons: every set of the exercise on screen, for the person on
+   * screen (W for a warm-up, ↳ for a drop, the numbers under it). Done ✓, the
+   * current one marked and without its numbers (they are the big ones below),
+   * a skipped one struck through. Repainted on every change, so a carry shows
+   * at once — IN PLACE: a number committed by the very tap that lands on a
+   * button must not replace that button under the finger.
    */
+  const setBtns = [];
+  function setButton(k) {
+    if (!setBtns[k]) {
+      const b = {
+        num: el('span', { class: 'gs-n' }), tick: el('span', { class: 'gs-tick', text: '✓' }),
+        vals: el('span', { class: 'gs-vals' }), step: null,
+      };
+      b.node = el('button', { type: 'button', onClick: () => { const to = b.step; commitTyping(node); openStep(to); } },
+        el('span', { class: 'gs-num' }, b.num, b.tick), b.vals);
+      setBtns[k] = b;
+    }
+    return setBtns[k];
+  }
   function paintSets() {
     const entry = cur ? S().entries[cur.entryIndex] : null;
     if (!entry) { setChildren(setsList); setsList.hidden = true; return; }
     setsList.hidden = false;
     const fields = entry.fields || [];
-    const row = (num, set, mods, done) => el('div', { class: `gs-row${mods}`, role: 'listitem' },
-      el('span', { class: 'gs-num', text: num }),
-      el('span', { class: 'gs-vals', text: fmtSet(set, fields, entry.loadType) }),
-      done ? el('span', { class: 'gs-tick', text: '✓' }) : null);
-    const mods = (isNow, done, skipped) => (isNow ? ' is-now' : '') + (done ? ' is-done' : '') + (skipped ? ' is-skip' : '');
-    const rows = [];
+    const items = [];
+    const add = (num, aria, set, step, done, skipped, cls = '') => items.push({
+      num, aria, set, done, skipped, cls, step: { name: cur.name, entryIndex: cur.entryIndex, ...step },
+    });
     // Warm-ups only where the runner lists them (solo lifts, never a superset).
     if (entry.group == null) {
       (Array.isArray(entry.warmups) ? entry.warmups : []).forEach((w, k) => {
-        rows.push(row('W', w, ' is-warm' + mods(cur.kind === 'warm' && cur.index === k, w.done, w.skipped), Boolean(w.done)));
+        add('W', `Warm-up ${k + 1}`, w, { kind: 'warm', index: k }, w.done, w.skipped, ' is-warm');
       });
     }
     (entry.sets || []).forEach((s, i) => {
       const done = isDoneSet(s);
-      rows.push(row(String(i + 1), s, mods(cur.kind === 'set' && cur.index === i, done, s.skipped && !done), done));
+      add(String(i + 1), `Set ${i + 1}`, s, { kind: 'set', index: i }, done, s.skipped && !done);
       minisOf(s).forEach((m, j) => {
-        const here = cur.kind === 'drop' && cur.index === i && cur.mini === j;
-        rows.push(row('↳', m, ' is-drop' + mods(here, done, m.skipped), false));
+        add('↳', `Set ${i + 1}, ${miniLabel(entry.setType, j + 1)}`, m, { kind: 'drop', index: i, mini: j }, done, m.skipped, ' is-drop');
       });
     });
-    setChildren(setsList, ...rows);
-    // Keep the current row in view when the list scrolls inside itself: two
-    // rows above it where there are, and whole rows only (never half a line).
-    const at = rows.findIndex((r) => r.classList.contains('is-now'));
-    if (at >= 0 && setsList.scrollHeight > setsList.clientHeight) {
-      const h = rows[0].offsetHeight || 16;
-      const fits = Math.max(1, Math.round(setsList.clientHeight / h));
-      const first = Math.max(0, Math.min(at - 2, rows.length - fits));
-      setsList.scrollTop = rows[first].offsetTop;
-    }
+    items.forEach((it, k) => {
+      const b = setButton(k);
+      const now = same(it.step, cur);
+      const vals = shortSet(it.set, fields, entry.loadType);
+      b.step = it.step;
+      // Written only when it changed: new text under a finger loses the tap.
+      if (b.num.textContent !== it.num) b.num.textContent = it.num;
+      b.tick.hidden = !it.done || it.cls === ' is-drop';
+      if (b.vals.textContent !== vals) b.vals.textContent = vals;
+      b.node.className = `gs-row${it.cls}${now ? ' is-now' : ''}${it.done ? ' is-done' : ''}${it.skipped ? ' is-skip' : ''}`;
+      b.node.setAttribute('aria-current', now ? 'step' : 'false');
+      b.node.setAttribute('aria-label', it.aria + (now ? '' : `, ${vals}`) + (it.done ? ', done' : it.skipped ? ', skipped' : ''));
+    });
+    const nodes = items.map((it, k) => setBtns[k].node);
+    if (nodes.length !== setsList.children.length) setChildren(setsList, ...nodes);
+    shownSets = nodes;
+    seeCurrent();
   }
+  let shownSets = [];
+  /** Scroll the row only as far as it takes to see the current set and its
+   * neighbours: a set you could tap stays under the finger. */
+  function seeCurrent() {
+    const nodes = shownSets;
+    const at = nodes.findIndex((n) => n.classList.contains('is-now'));
+    if (at < 0 || !(setsList.scrollWidth > setsList.clientWidth)) return;
+    const [a, b] = [nodes[Math.max(0, at - 1)], nodes[Math.min(nodes.length - 1, at + 1)]];
+    const right = b.offsetLeft + b.offsetWidth - setsList.clientWidth;
+    if (setsList.scrollLeft < right) setsList.scrollLeft = right;
+    if (setsList.scrollLeft > a.offsetLeft) setsList.scrollLeft = a.offsetLeft;
+  }
+  // The first paint is before this screen is on the page, with nothing to measure.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => seeCurrent()).observe(setsList);
 
   /** The strip: the list, and which of Swap / Skip / + Set apply here. */
   function paintTop() {
@@ -485,7 +647,8 @@ export function attachGuide(ctx) {
       b.setAttribute('aria-hidden', off ? 'true' : 'false');
     };
     idle(swapBtn, !entry || !ctx.swap);
-    idle(skipBtn, !entry);
+    // Nothing to skip on a finished step: greyed, in its place.
+    skipBtn.disabled = !entry || locked() || (editing && itemDone(S().entries, cur));
     // + Set: on the last working set only (the last round in a superset) —
     // never on a warm-up or a drop.
     const group = entry && entry.group != null;
@@ -517,7 +680,14 @@ export function attachGuide(ctx) {
 
   /** The step Next would retrace to after a Back, if it is still there. */
   function aheadStep() {
-    while (ahead.length && !targetOf(S(), ahead[ahead.length - 1])) ahead.pop();
+    const gone = (s) => {
+      const row = targetOf(S(), s);
+      if (!row) return true;
+      // A warm-up passed over by starting the work is not somewhere to return to.
+      const p = s.kind === 'warm' && row.skipped && peopleInOrder(S()).find((x) => x.name === nameOf(s.name));
+      return Boolean(p && (p.entries[s.entryIndex].sets || []).some(isDoneSet));
+    };
+    while (ahead.length && gone(ahead[ahead.length - 1])) ahead.pop();
     return ahead.length ? ahead[ahead.length - 1] : null;
   }
 
@@ -540,7 +710,10 @@ export function attachGuide(ctx) {
     const to = backTarget();
     if (!to) return;
     trail = to.at >= 0 ? trail.slice(0, to.at) : [];
-    if (cur) ahead.push(cur);
+    // Back onto the set you tapped away from: you are home, nothing is ahead.
+    const at = ahead.findIndex((s) => same(s, to.step));
+    if (at >= 0) ahead = ahead.slice(0, at);
+    else if (cur) ahead.push(cur);
     apply(to.step, { forward: false });
     paint();
   }
@@ -571,7 +744,7 @@ export function attachGuide(ctx) {
      * `typoGate` answers at once, or as soon as its estimates have loaded. */
     const row = targetOf(S(), cur);
     const e = S().entries[cur.entryIndex];
-    if (skip || !ctx.typoGate || cur.kind === 'warm' || !row || itemDone(S().entries, cur)) { finishStep(skip); return; }
+    if (skip || !ctx.typoGate || cur.kind === 'warm' || !row || locked()) { finishStep(skip); return; }
     if (gating) return;
     gating = true;
     const here = cur;
@@ -619,9 +792,15 @@ export function attachGuide(ctx) {
     // Rest starts the FIRST time a step is finished — not again when Back →
     // Next walks over it.
     const firstTime = !skip && !itemDone(state.entries, cur);
+    const started = (entry.sets || []).some(isDoneSet);
     if (skip ? !skipStep(state, cur) : !markDone(state, cur)) {
       if (!skip) toast('Put in a number first');
       return;
+    }
+    // Work started on a tapped set: the warm-ups passed over were not done, and
+    // an unticked one would be saved as if it were (2026-12-29).
+    if (!started && set && isDoneSet(set)) {
+      for (const w of entry.warmups || []) if (!w.done && !w.skipped) { w.skipped = true; delete w.auto; }
     }
     lastNext = Date.now();
     const done = cur;
@@ -668,8 +847,16 @@ export function attachGuide(ctx) {
     seatRest(active());
   }
 
+  /** The pills stay while there is more than one person (training alone adds
+   * no row). A number still being typed belongs to whoever was on screen. */
+  function showPeople() {
+    if (ctx.peopleBar) ctx.peopleBar.hidden = active() && !(S().guestNames || []).length;
+  }
+  if (ctx.peopleBar) ctx.peopleBar.addEventListener('click', () => { if (active()) commitTyping(node); }, true);
+
   function show(on) {
     node.hidden = !on;
+    showPeople();
     steps.classList.toggle('steppers', on);
     if (!on) setChildren(steps);
     for (const n of ctx.hide || []) if (n) n.hidden = on;
@@ -714,7 +901,7 @@ export function attachGuide(ctx) {
 
   // Open in whichever view the draft was left in.
   refresh();
-  return { node, toggle, enter, exit, active, refresh, placeRest, get step() { return cur; } };
+  return { node, toggle, enter, exit, active, refresh, sync, openExercise, placeRest, get step() { return cur; } };
 }
 
 /** Exported for tests: the walk the runner uses, so a test can read `index`. */

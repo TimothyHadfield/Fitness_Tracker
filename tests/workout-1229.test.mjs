@@ -483,5 +483,159 @@ await group('B', async () => {
   ok(r.mine === 7, `B. ... and the retry saves the 7 (${r.mine})`);
 });
 
+/* ---- A: the tappable Auto-guide. Seen failing on f97ed22. ---- */
+const setBtn = (re) => [...app.querySelectorAll('.guide-sets .gs-row')].find((b) => re.test((b.getAttribute && b.getAttribute('aria-label')) || ''));
+const tapSet = async (n) => { const b = setBtn(new RegExp(`^Set ${n}\\b`)); if (!b) throw new Error(`no button for set ${n}`); await press(b); };
+const at = () => text('.guide-where').trim();
+const live = () => [...app.querySelectorAll('.guide-steppers .step-btn')].some((b) => !b.disabled);
+const editPill = () => app.querySelector('.guide-steppers .guide-edit');
+const pillOf = (n) => [...app.querySelectorAll('.people-bar .person-chip')].find((b) => b.textContent.trim() === n);
+const own = (name) => (draft().forName === name ? draft().entries : (draft().others.find((o) => o.name === name) || {}).entries);
+const bump = async () => { [...app.querySelectorAll('.guide-steppers .step-btn')][1].dispatchEvent(new window.Event('pointerdown', { bubbles: true })); [...app.querySelectorAll('.guide-steppers .step-btn')][1].click(); await settle(); };
+const three = (d) => { const e = d.entries[0]; e.sets = e.sets.map((s, i) => (i < 3 ? did(185) : { weight: 185, reps: 5 })); e.active = 3; };
+
+await group('A', async () => {
+  // Fixing set 1 from set 4: 4 taps (set 1, Edit, +, big button), then set 4 again.
+  await open([BENCH, LAT], { view: 'guide', edit: three });
+  ok(/Set 4 of 4/.test(at()), `A. on set 4 (${at()})`);
+  ok(!/185/.test((setBtn(/^Set 4/).getAttribute('aria-label'))), 'A. the button of the set you are on says no numbers');
+  await tapSet(1);
+  ok(/Set 1 of 4/.test(at()), `A. a tap on set 1 opens it (${at()})`);
+  ok(!live() && weightBox().readOnly && weightBox().value === '185', 'A. finished: its numbers, and no ±');
+  ok(app.querySelector('.guide-skip').disabled, 'A. ... and no Skip');
+  ok(Boolean(editPill()), 'A. ... with a small Edit');
+  await press(editPill());
+  ok(live() && !editPill(), 'A. Edit brings the ± back');
+  await bump();
+  let s = draft().entries[0].sets;
+  ok(s[0].weight > 185 && s[0].done, `A. + changes it and it stays done (${s[0].weight})`);
+  ok(s.slice(1).every((x) => x.weight === 185), `A. and no other set takes its weight (${s.map((x) => x.weight)})`);
+  await press(next());
+  ok(/Set 4 of 4/.test(at()) && !draft().entries[0].sets[3].done, `A. the big button goes back to the set you were on (${at()})`);
+  await press(app.querySelector('.guide-back'));
+  ok(!live() && Boolean(editPill()), `A. Back lands on a finished set the same way (${at()})`);
+  await press(next());
+  ok(/Set 4 of 4/.test(at()), 'A. ... and the big button moves on again');
+});
+await group('A', async () => {
+  // Through several old sets, and home by its own button or by Back.
+  await open([BENCH, LAT], { view: 'guide', edit: three });
+  await tapSet(1); await tapSet(2);
+  await press(next());
+  ok(/Set 4 of 4/.test(at()), `A. two old sets, one tap home (${at()})`);
+  await tapSet(1);
+  await press(app.querySelector('.guide-back'));
+  ok(/Set 4 of 4/.test(at()), 'A. Back from a tapped set is home too');
+  ok(/Lateral/.test(next().textContent), `A. ... and the big button points on, not back (${next().textContent})`);
+  // A slip while fixing is held like any other.
+  await tapSet(1); await press(editPill());
+  await type(weightBox(), 1850);
+  next().click(); await settle(3);
+  ok(/Set 1 of 4/.test(at()) && draft().entries[0].sets[1].weight === 185, 'A. 1850 typed while fixing is held once');
+  next().click(); await settle(3);
+  ok(/Set 4 of 4/.test(at()) && draft().entries[0].sets.slice(1).every((x) => x.weight === 185), 'A. ... then kept, on that set only');
+});
+await group('A', async () => {
+  // Warm-ups passed over by starting the work were not done.
+  const warm = (d) => { d.entries[0].warmups = [{ weight: 95, reps: 5, done: true }, { weight: 135, reps: 5 }, { weight: 155, reps: 3 }]; };
+  await open([BENCH, LAT], { view: 'guide', edit: warm });
+  ok(/Warm-up 2/.test(at()), `A. on warm-up 2 (${at()})`);
+  await tapSet(1);
+  ok(/Set 1 of 4/.test(at()) && live(), `A. set 1 opens though warm-ups are left (${at()})`);
+  await press(next());
+  const e = draft().entries[0];
+  ok(/Set 2 of 4/.test(at()), `A. then set 2, not back to a warm-up (${at()})`);
+  ok(e.warmups[0].done && !e.warmups[0].skipped && e.warmups[1].skipped && e.warmups[2].skipped, `A. the two unticked ones are skipped (${JSON.stringify(e.warmups)})`);
+  ok(Boolean(setBtn(/^Warm-up 1/)) && Boolean(setBtn(/^Warm-up 3.*skipped/)), 'A. warm-ups are buttons too');
+  await finishWorkout(); await answer('Leave out');
+  const r = await save();
+  ok(r.rows[0].entries[0].warmups.length === 1, `A. and only the one done is saved (${JSON.stringify(r.rows[0].entries[0].warmups)})`);
+});
+await group('A', async () => {
+  // Pills: the lift, the ± and Finish belong to whoever was tapped.
+  await open([BENCH, LAT], { view: 'guide', guests: ['Sam'], edit: (d) => { for (const s of d.others[0].entries[0].sets) s.weight = 95; } });
+  ok(pillOf('Sam') && !app.querySelector('.people-bar').hidden, 'A. two people: the pills stay on screen');
+  const mine = JSON.stringify(own(null)[0].sets);
+  await press(pillOf('Sam'));
+  ok(/Sam/.test(at()) && weightBox().value === '95', `A. Sam's pill opens Sam's set (${at()}, ${weightBox().value})`);
+  await bump();
+  await press(next());
+  ok(own('Sam')[0].sets[0].done && own('Sam')[0].sets[0].weight > 95, `A. + and Finish land on Sam (${JSON.stringify(own('Sam')[0].sets[0])})`);
+  ok(JSON.stringify(own(null)[0].sets) === mine, 'A. and nothing of mine changed');
+  // A number still in the box belongs to the person it was typed for.
+  await press(pillOf('Sam'));
+  await type(weightBox(), 100);
+  await press(pillOf('You'));
+  ok(own('Sam')[0].sets[1].weight === 100 && own(null)[0].sets.every((s) => s.weight !== 100), `A. a number typed and not left stays Sam's (${own('Sam')[0].sets.map((s) => s.weight)})`);
+  ok(/You/.test(at()), `A. and You are on screen (${at()})`);
+  // Sitting out from the pill hands the turn on; the pill still opens you.
+  await press(app.querySelector('.people-bar .person-del'));
+  ok(draft().ownerOut && /Sam/.test(at()), `A. sitting out hands the turn to Sam (${at()})`);
+  await press(pillOf('You · out'));
+  await press(app.querySelector('.people-bar .person-del'));
+  ok(!draft().ownerOut && /You/.test(at()), `A. and you can train again (${at()})`);
+  await open([BENCH], { view: 'guide' });
+  ok(app.querySelector('.people-bar').hidden, 'A. training alone: no pill row');
+});
+const goTo = async (name) => {
+  await press(app.querySelector('.guide-list'));
+  await press([...document.querySelectorAll('.reorder-row .row-main')].find((b) => b.textContent.includes(name)));
+  document.querySelectorAll('.sheet-backdrop, .sheet').forEach((n) => n.remove());
+};
+await group('A', async () => {
+  // The Exercises button, to a finished lift and back.
+  await open([BENCH, OHP, LAT], { view: 'guide', edit: (d) => { d.entries[0].sets = d.entries[0].sets.map(() => did(185)); d.index = 1; } });
+  ok(/Overhead Press/.test(text('.guide-ex')), 'A. on the second lift');
+  await goTo('Barbell Bench Press');
+  ok(/Barbell Bench/.test(text('.guide-ex')) && /Set 1 of 4/.test(at()) && !live(), `A. a finished exercise opens on its set 1 (${text('.guide-ex')}, ${at()})`);
+  await press(next());
+  ok(/Overhead Press/.test(text('.guide-ex')), `A. and the big button goes back to where you were (${text('.guide-ex')})`);
+  await goTo('Lateral Raise');
+  ok(/Lateral/.test(text('.guide-ex')) && draft().index === 2 && live(), 'A. an unfinished one opens ready to do');
+  await press(next());
+  ok(/Lateral/.test(text('.guide-ex')) && /Set 2/.test(at()), `A. ... and carries on from there (${at()})`);
+});
+await group('A', async () => {
+  // A superset's second lift.
+  await open([{ id: BENCH, more: { group: 1 } }, { id: LAT, more: { group: 1 } }], { view: 'guide' });
+  await goTo('Lateral Raise');
+  ok(/Lateral/.test(text('.guide-ex')), `A. a superset's second lift opens itself (${text('.guide-ex')})`);
+});
+await group('A', async () => {
+  // Reorder and remove, from the guide.
+  await open([BENCH, OHP, LAT], { view: 'guide', edit: (d) => { d.index = 1; d.entries.forEach((e) => { e.sets = e.sets.map(() => ({ weight: 0, reps: 0 })); }); } });
+  await press(app.querySelector('.guide-skip'));
+  ok(!app.querySelector('.guide-back').disabled, 'A. there is a step to go back to');
+  await press(app.querySelector('.guide-list'));
+  const grip = [...document.querySelectorAll('.reorder-row .grip')][1];
+  grip.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  await settle();
+  ok(/Overhead Press/.test(draft().entries[0].exerciseName) && /Overhead Press/.test(text('.guide-ex')) && /Set 2/.test(at()), `A. moved up the list, the lift on screen stays (${text('.guide-ex')}, ${at()})`);
+  await type(weightBox(), 50); weightBox().blur(); await settle();
+  ok(draft().entries[0].sets[1].weight === 50, 'A. ... and its numbers still land on it');
+  await removeRow(0);
+  ok(draft().entries.length < 3 || document.querySelector('.sheet .danger, .sheet .btn'), 'A. removing it');
+  const yes = [...document.querySelectorAll('.sheet button')].find((b) => /^Remove$/.test(b.textContent.trim()));
+  if (yes) await press(yes);
+  ok(draft().entries.length === 2 && !/Overhead/.test(text('.guide-ex')) && !/Nothing/.test(text('.guide-ex')), `A. the one after it takes the screen (${text('.guide-ex')})`);
+});
+await group('A', async () => {
+  // A drop set's rows, and the last set of all still finishes the workout.
+  await open([{ id: BENCH, sets: 2, more: { setType: 'drop', minis: 1 } }], { view: 'guide', edit: (d) => {
+    d.entries[0].sets[0] = { ...did(185), minis: [{ weight: 135, reps: 6 }] }; d.entries[0].active = 1;
+  } });
+  const drop = setBtn(/^Set 1, Drop 1/);
+  ok(Boolean(drop), 'A. a drop is a button');
+  if (drop) await press(drop);
+  ok(!live() && weightBox().value === '135', `A. ... and opens its own numbers (${weightBox().value})`);
+  await press(next());
+  ok(/Set 2 of 2/.test(at()), `A. then back to set 2 (${at()})`);
+  await open([{ id: LAT, sets: 2 }], { view: 'guide', edit: (d) => { d.entries[0].sets[0] = did(20); d.entries[0].active = 1; } });
+  await tapSet(1); await press(next()); await press(next());
+  ok(onSaveScreen(), 'A. finishing the last set after a detour still goes to Save');
+  const r = await save();
+  ok(r.mine === 2, `A. with both sets (${r.mine})`);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

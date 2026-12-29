@@ -7795,13 +7795,15 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
 
 .guide { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .guide-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; }
-/* The body shrinks to the space there is, and only the lines about the
-   exercise give way (they scroll on their own): the steppers and Next never
-   leave the screen (2026-09-27 review). */
+/* The body fills the space there is, and only the lines about the exercise
+   give way (they scroll on their own): the steppers and Next never leave the
+   screen (2026-09-27 review). The steppers hang from the bottom, so nothing
+   above them, and no missing picture, moves the ± (2026-12-29). The cap keeps
+   the column together on a laptop. */
 .guide-body {
   margin: auto; width: 100%; max-width: 460px;
-  flex: 0 1 auto; min-height: 0;
-  padding: 16px var(--pad);
+  flex: 1 1 auto; min-height: 0; max-height: 560px;
+  padding: 6px var(--pad) 8px;
   display: flex; flex-direction: column; align-items: stretch; gap: 4px;
   text-align: center;
 }
@@ -7826,12 +7828,20 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
   flex: 0 1 auto; min-height: 20px; overflow-y: auto; overflow-x: hidden;
   display: flex; flex-direction: column; gap: 4px; margin-top: 2px;
 }
+/* Room for "Last time" and a line of the coach's note (2026-12-29). */
+.guide-body > .guide-note:has(> .note-card) { min-height: 44px; }
+.guide-note .note-card { flex-direction: row; gap: 6px; }
 .guide-note[hidden] { display: none; }
 .guide-note > * { flex: none; }
 .guide-how { font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--ink-soft); }
 .guide-note .note-card { text-align: left; }
 .guide-note .prefill-note { justify-content: center; }
-.guide-steppers { margin-top: 18px; text-align: left; }
+.guide-body > .guide-steppers { margin-top: auto; padding-top: 4px; text-align: left; }
+/* A finished set: its number alone, with a small Edit where the + was. */
+.guide-steppers .stepper-controls { position: relative; }
+.guide-steppers.is-shut .step-btn,
+.guide-steppers.is-shut .step-unit { visibility: hidden; }
+.guide-edit { position: absolute; right: 0; top: 14px; padding: 0 12px; }
 /* Two caption lines are always held, so the steppers sit at one height on a
    warm-up (no caption) and on a working set ("76% of your estimated max…"). */
 .guide .step-est { min-height: 2.6em; }
@@ -7862,12 +7872,12 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
    small drawing does); the plate hues are the small drawing's calibrated
    colours, repeated here because those rules are scoped to `.plate-draw`.
    Plates move on the `snap` spring in bar-view.js; reduced motion swaps them. */
-.guide-bar { width: 100%; margin: 12px auto 0; }
+.guide-bar { width: 100%; margin: 6px auto 0; }
 .guide-bar[hidden] { display: none; }
 /* On a step with many lines the drawing gives way first — it scales down
    (the viewBox is `meet`, so it stays whole and centred) to a floor — so the
    lines above it keep room to be read (2026-09-27 review). */
-.guide-body > .guide-bar { flex: 0 6 auto; min-height: 72px; aspect-ratio: 360 / 150; }
+.guide-body > .guide-bar { flex: 0 6 auto; min-height: 60px; aspect-ratio: 360 / 150; }
 .guide-body > .guide-bar > .bar-draw { height: 100%; aspect-ratio: auto; }
 .bar-draw { display: block; width: 100%; height: auto; aspect-ratio: 360 / 150; overflow: visible; }
 .guide-bar.is-empty .bar-draw { opacity: .35; }
@@ -7897,31 +7907,45 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
 /* The strip across the top (2026-09-27). Tim: "show the weights and reps of
    the past and future sets in this same exercise in the upper left cornour
    small" — and "Add Swap and Skip", "+ Set". The sets on the left, the three
-   small buttons on the right (the runner's own `.pill-action`). In the flow,
-   so it never covers the step; at most six rows, then it scrolls inside
-   itself (guide-mode.js keeps the current row in view). */
+   small buttons on the right (the runner's own `.pill-action`).
+   🔄 2026-12-29 (docs/workout-screen-plan.md): the sets are 44px buttons in a
+   row of their own that scrolls sideways when it must; the small buttons sit
+   under it. In the flow, so it never covers the step. */
 .guide-top {
-  flex: none; display: flex; align-items: flex-start; gap: 8px;
+  flex: none; display: flex; flex-direction: column; gap: 8px;
   padding: 8px var(--pad) 0;
 }
 .guide-sets {
-  position: relative; flex: 1 1 auto; min-width: 0;
-  max-height: calc(6 * 16px); overflow-y: auto; overflow-x: hidden;
-  font-size: var(--fs-sm); line-height: 16px; color: var(--ink-faint);
+  position: relative; display: flex; gap: 6px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  font-size: var(--fs-md); font-weight: var(--fw-med); color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
+.guide-sets::-webkit-scrollbar { display: none; }
 .guide-sets[hidden] { display: none; }
-.gs-row { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
-.gs-num { flex: none; width: 1.1em; text-align: right; }
-.gs-vals { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.gs-tick { flex: none; color: var(--good); }
-.gs-row.is-done { color: var(--ink-soft); }
-.gs-row.is-now { color: var(--ink); font-weight: var(--fw-bold); }
-.gs-row.is-now .gs-num { color: var(--accent); }
+.gs-row {
+  flex: 1 0 auto; min-width: 46px; max-width: 134px; height: 44px; padding: 0 7px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 1.5px solid transparent; border-radius: var(--r);
+  background: var(--raised); line-height: 16px; white-space: nowrap;
+}
+.gs-row > * { pointer-events: none; }   /* a carry rewrites them mid-tap */
+.gs-row:active { background: var(--raised-hi); }
+.gs-num { display: flex; gap: 3px; font-size: var(--fs-sm); color: var(--ink-faint); }
+.gs-vals { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.gs-tick { color: var(--good); }
+.gs-tick[hidden] { display: none; }
+/* The one you are on: its numbers are the big ones below, so only its name
+   shows here, and it keeps the width they took. */
+.gs-row.is-now { border-color: var(--accent); }
+.gs-row.is-now .gs-num { color: var(--accent); font-size: var(--fs-lg); font-weight: var(--fw-bold); transform: translateY(8px); }
+.gs-row.is-now .gs-vals { visibility: hidden; }
 .gs-row.is-skip .gs-vals { text-decoration: line-through; }
-.gs-row.is-drop .gs-num { font-size: var(--fs-xs); }
 .guide-acts { flex: none; display: flex; gap: 6px; }
 .guide-act.guide-skip { padding-left: 12px; }   /* no icon: even padding */
+.guide-act.guide-list { margin-left: auto; }
+.guide-act:disabled { opacity: .4; }
 /* Not offered here: the slot stays, so nothing beside it moves. */
 .guide-act.is-idle { visibility: hidden; }
 /* A long exercise name on Next: one line, ellipsis, the arrow kept. */
@@ -8488,11 +8512,11 @@ body { background: var(--ground-paint); }
    (the ground + dark grain). Light controls now wear the light theme's own
    raised look — a white face, a warm hairline and the small drop the `.btn`
    family has — so they read as buttons on any ground. Dark is untouched. */
-:root[data-theme="light"] :is(.step-btn, .pill-action, .set-done-btn:not(.is-done), .add-set) {
+:root[data-theme="light"] :is(.step-btn, .pill-action, .gs-row, .set-done-btn:not(.is-done), .add-set) {
   background-color: var(--surface);
   box-shadow: inset 0 0 0 1px rgb(var(--shadow-rgb) / .28), 0 1px 2px rgb(var(--shadow-rgb) / .12);
 }
-:root[data-theme="light"] :is(.step-btn, .pill-action, .set-done-btn:not(.is-done), .add-set):active {
+:root[data-theme="light"] :is(.step-btn, .pill-action, .gs-row, .set-done-btn:not(.is-done), .add-set):active {
   background-color: var(--raised-hi);
   box-shadow: inset 0 0 0 1px rgb(var(--shadow-rgb) / .28);
 }
@@ -8594,11 +8618,6 @@ p > .help-dot { margin: -9px -9px -9px 4px; }
   .screen:has(> .session-mini) .set-group .chip { min-height: 28px; }
   .screen:has(> .session-mini) .set-group > .section-label { line-height: 14px; }
 }
-
-/* ── 10. The Auto-guide's set list reads at arm's length ──────────────────
-   It was 11.5px regular. 13px at medium weight; still six rows before it
-   scrolls inside itself, and the guide still fits 393×659. */
-.guide-sets { font-size: var(--fs-md); font-weight: var(--fw-med); line-height: 18px; max-height: calc(6 * 18px); }
 
 /* ── 11. Light calendar: empty days are visible ───────────────────────────
    `--rule-soft` on the grained light ground measured ~1:1. Empty days take the
