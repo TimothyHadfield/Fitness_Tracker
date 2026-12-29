@@ -44,7 +44,7 @@ import { workoutCard, cardMeta } from './workout-card.js';
 // 🆕 Motion 2 · Moments (package E): skeleton, pull to refresh, kudos roll.
 import { feedSkeleton, pullToRefresh, kudosLabel, rollCount, kudosPop } from './workout-card.js';
 import { staggerIn } from './motion.js';
-import { liveDraft, staleDraft, savedSetCount, draftRecordedSets } from './session-draft.js';
+import { liveDraft, staleDraft, savedSetCount, workedSets, doneWords, allEntries } from './session-draft.js';
 // Workout photos (2026-09-25) — the box, and the store's cached read.
 import { photoBox } from './photo.js';
 import { knownPhoto } from './store.js';
@@ -1729,7 +1729,7 @@ export async function StartPickerView({ tab = false } = {}) {
   // treatment would imply it came from somewhere else.
   // When the suggestion IS the open workout, it says so instead of offering it
   // as the next fresh start.
-  const openSets = open ? draftRecordedSets(open) : 0;
+  const openSets = open && workedSets(open) ? doneWords(allEntries(open)) : '';
   const openEmpty = openId === EMPTY_ID;
   const suggestion = openEmpty
     ? [
@@ -1739,8 +1739,8 @@ export async function StartPickerView({ tab = false } = {}) {
           onClick: () => go(EMPTY_WORKOUT_ROUTE),
         }, icon('play'), 'Resume workout'),
         el('div', { class: 'field-help', text: openSets
-          ? `${plural(openSets, 'set')} recorded so far.`
-          : 'Started, nothing recorded yet.' }),
+          ? `${openSets}.`
+          : 'Started, nothing done yet.' }),
       ]
     : next && next.workout.id === openId
     ? [
@@ -1750,8 +1750,8 @@ export async function StartPickerView({ tab = false } = {}) {
           onClick: () => go('#/session/' + next.workout.id),
         }, icon('play'), `Resume ${next.workout.name}`),
         el('div', { class: 'field-help', text: openSets
-          ? `${plural(openSets, 'set')} recorded so far.`
-          : 'Started, nothing recorded yet.' }),
+          ? `${openSets}.`
+          : 'Started, nothing done yet.' }),
       ]
     : next
     ? [

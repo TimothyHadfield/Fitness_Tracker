@@ -84,10 +84,16 @@
 //
 //     swap(entryIndex, then) — the runner's Swap sheet; `then` after it landed
 //     addSet(entryIndex)     — the runner's Add set (a round in a superset)
+//
+// 🆕 2026-12-29, all optional and all the runner's own (js/views-session.js):
+//     typoGate(entry, ex, row, set, done) — done(true) holds a likely slip once
+//     isTypo(entry, ex, row)              — is this weight one it would hold
+//     carry(entry, i, repaint)            — the weight carry, unless it is a slip
+//     offerUndo(message, restore, then)   — the toast with Undo
 
 import { el, icon, setChildren, toast, stepper, fmtSet } from './ui.js';
 import { LOAD_LABEL, loggingNoteFor, bodyWeightFractionFor, plateLoadFor } from './exercises.js';
-import { stepsFor, minisOf } from './set-types.js';
+import { stepsFor, minisOf, miniLabel } from './set-types.js';
 import { plateLoad, inventoryFor } from './plates.js';
 import * as units from './units.js';
 import { barView } from './bar-view.js';
@@ -376,7 +382,10 @@ export function attachGuide(ctx) {
             ownerSet.touched = true;
           }
           // "Carry the change" — the runner's rule (`carryWeight`).
-          if (f === 'weight' && cur.kind === 'set') carryWeight(entry, cur.index);
+          if (f === 'weight' && cur.kind === 'set') {
+            if (ctx.carry) ctx.carry(entry, cur.index, paintSets);
+            else carryWeight(entry, cur.index);
+          }
           ctx.save();
           paintSets();
           paintCaps();
@@ -555,8 +564,58 @@ export function attachGuide(ctx) {
     // One tap, one step: a second Next in the same breath is ignored.
     if (Date.now() - lastNext < NEXT_GUARD_MS) return;
     commitTyping(node);
-    const state = S();
     if (!cur) { if (!skip) ctx.finish(); return; }
+    /* 🆕 2026-12-29: A SLIP IS HELD ON ITS OWN SET, ONCE. The tap that commits
+     * a typed 1850 used to finish the set in the same breath, so "typo?" showed
+     * one set late, with 1850 already on every set after it. The runner's
+     * `typoGate` answers at once, or as soon as its estimates have loaded. */
+    const row = targetOf(S(), cur);
+    const e = S().entries[cur.entryIndex];
+    if (skip || !ctx.typoGate || cur.kind === 'warm' || !row || itemDone(S().entries, cur)) { finishStep(skip); return; }
+    if (gating) return;
+    gating = true;
+    const here = cur;
+    ctx.typoGate(e, ctx.exMap.get(e.exerciseId), row, e.sets[cur.index], (hold) => {
+      gating = false;
+      if (cur !== here || !active()) return;
+      if (hold) { paint(); return; }
+      finishStep(false);
+    });
+  }
+  let gating = false;
+
+  /** Put a step Skip passed over back, and go to it. Nothing else is touched;
+   * a step that has been finished since keeps what was logged on it. */
+  function undoSkip(step, had) {
+    const row = targetOf(S(), step);
+    const p = row && row.skipped;
+    return {
+      restore: () => {
+        if (!p || !row.skipped) return;
+        delete row.skipped;
+        if (had.auto) row.auto = true;
+        // The last drop: Skip finished its set on the drops before it.
+        if (had.finished) delete had.finished.done;
+        // ... or made the next drop, which goes while nobody has changed it.
+        const { made, minis } = had;
+        if (made && minis[minis.length - 1] === made.row && JSON.stringify(made.row) === made.was) minis.pop();
+      },
+      then: () => {
+        if (!active()) return;
+        trail = trail.filter((s) => s !== step);
+        ahead = [];
+        apply(step, { forward: false });
+        paint();
+      },
+    };
+  }
+
+  function finishStep(skip) {
+    const state = S();
+    const entry = state.entries[cur.entryIndex];
+    const set = cur.kind === 'warm' ? null : (entry.sets || [])[cur.index];
+    const wasRow = targetOf(state, cur) || {};
+    const had = { auto: Boolean(wasRow.auto), wasDone: isDoneSet(set), drops: minisOf(set || {}).length };
     // Rest starts the FIRST time a step is finished — not again when Back →
     // Next walks over it.
     const firstTime = !skip && !itemDone(state.entries, cur);
@@ -566,6 +625,9 @@ export function attachGuide(ctx) {
     }
     lastNext = Date.now();
     const done = cur;
+    // A weight held as a possible slip was not carried when it was typed.
+    if (firstTime && done.kind === 'set' && set.touched && ctx.isTypo
+      && ctx.isTypo(entry, ctx.exMap.get(entry.exerciseId), set)) carryWeight(entry, done.index);
     // After a Back, Next retraces the steps backed out of before walking on.
     const retrace = aheadStep();
     if (retrace) ahead.pop();
@@ -576,6 +638,19 @@ export function attachGuide(ctx) {
     if (ctx.startRest && firstTime && done.kind !== 'warm' && endsTurn(state.entries, done)) ctx.startRest();
     ctx.save();
     if (!next) { paint(); ctx.finish(); return; }
+    // The toast a deleted set has (2026-12-29).
+    if (skip && ctx.offerUndo) {
+      if (set && !had.wasDone && isDoneSet(set)) had.finished = set;
+      had.minis = set ? minisOf(set) : [];
+      if (had.minis.length > had.drops) {
+        const last = had.minis[had.minis.length - 1];
+        had.made = { row: last, was: JSON.stringify(last) };
+      }
+      const what = done.kind === 'warm' ? `Warm-up ${done.index + 1}`
+        : done.kind === 'drop' ? miniLabel(entry.setType, done.mini + 1) : `Set ${done.index + 1}`;
+      const undo = undoSkip(done, had);
+      ctx.offerUndo(`${what} skipped`, undo.restore, undo.then);
+    }
     apply(next);
     paint();
   }

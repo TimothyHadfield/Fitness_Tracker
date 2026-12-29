@@ -15,7 +15,7 @@ import { alternativesFor } from './exercise-families.js';
 import {
   saveDraft, loadDraft, clearDraft, liveDraft, staleDraft,
   isUnopened, ownerSitsOut, savedSets, savedPeople, savedSetCount,
-  hasNumbers, setIsRecorded, draftRecordedSets, activeSeconds, nextPersonTurn,
+  hasNumbers, setIsRecorded, workedSets, workedIn, doneWords, allEntries, activeSeconds, nextPersonTurn,
   draftStorageFull, onDraftStorage, stepsBackFromHere, stampTrail, EMPTY_SESSION_ID,
 } from './session-draft.js';
 import { keepAwake } from './wake-lock.js';
@@ -44,7 +44,7 @@ import * as units from './units.js';
 import { warmupRamp, warmupKind, generalWarmup } from './warmup.js';
 // Workout photo on the save screen (2026-09-25, onboarding-plan part C).
 import { photoField, rectFlight } from './photo.js';
-import { attachGuide } from './guide-mode.js';
+import { attachGuide, NEXT_GUARD_MS } from './guide-mode.js';
 import { groupNextLabel, carryWeight } from './guide-steps.js';
 import { primePhoto } from './store.js';
 
@@ -95,7 +95,7 @@ function daysBetweenDays(fromISO, toISO) {
  *   • adding or deleting a warm-up sets `entry.warmAuto = false` and strips
  *     every `auto` — the list is the user's from then on and nothing comes back.
  * They stay in `warmups`, never `sets`, so no count, rating or discard warning
- * can see them (`draftRecordedSets` reads `sets` only). */
+ * can see them (`workedSets` reads `sets` only). */
 function suggestedWarmups(entry, ex) {
   if (!ex || entry.group != null || entry.warmAuto === false) return [];
   if (!entry.fields.includes('weight') || !entry.fields.includes('reps')) return [];
@@ -568,12 +568,13 @@ export async function SessionView(workoutId) {
    * and this is the only place it belongs**: beside a count of exactly what is
    * being lost.
    *
-   * A draft with nothing recorded in it — started, walked away from, never
-   * typed into — is cleared without asking. There is nothing to lose and a
-   * question about nothing is how people learn to tap through questions. */
+   * A draft with nothing done in it — started, walked away from, never typed
+   * into — is cleared without asking. There is nothing to lose and a question
+   * about nothing is how people learn to tap through questions.
+   * 🔄 2026-12-29: `workedSets`, anybody's finished or typed sets. It counted
+   * last time's untouched numbers, so it asked about workouts nobody had begun. */
   if (open && !existingDraft) {
-    const lost = draftRecordedSets(open);
-    if (lost) return conflictScreen(open, lost);
+    if (workedSets(open)) return conflictScreen(open);
     clearDraft();
   }
   if (stale && !saveStale) return staleScreen(stale, savedSetCount(stale));
@@ -620,15 +621,16 @@ export async function SessionView(workoutId) {
    * "You already have one open." The screen that stands between a second
    * workout and the first one's sets.
    */
-  function conflictScreen(d, lost) {
+  function conflictScreen(d) {
     const name = d.workoutName || 'a workout';
+    const how = doneWords(allEntries(d));
     return screenShell({
       title: workout.name,
       back: () => go('#/record'),
       scroll: emptyState(
         `${name} is still open`,
         // 🆕 2026-09-27 (overhaul words P7): shorter; the why moved behind the ?.
-        `${lost} set${lost === 1 ? '' : 's'} recorded. Starting ${workout.name} would throw ${lost === 1 ? 'it' : 'them'} away.`,
+        `${how}. Starting ${workout.name} would throw them away.`,
         /* ⚠️ THE DESTRUCTIVE ONE IS UP HERE AND THE SAFE ONE IS THE BIG BUTTON
          * BELOW, deliberately. `.pane-bottom` is where the thumb already is on
          * every other screen in the app, and a Discard sitting in that muscle
@@ -650,7 +652,7 @@ export async function SessionView(workoutId) {
           text: `Discard it and start ${workout.name}`,
           onClick: () => confirmSheet({
             title: `Discard ${name}?`,
-            message: `${lost} recorded set${lost === 1 ? '' : 's'} will be deleted. This cannot be undone.`,
+            message: `${how}. Everything in it will be deleted. This cannot be undone.`,
             confirmLabel: 'Discard',
             danger: true,
             // Clear, then re-run this very route: with nothing open, the branch
@@ -1504,9 +1506,10 @@ export async function SessionView(workoutId) {
   function passTurn(entryIndex, exerciseId) {
     if (!state.guestNames.length) return false;
     const names = [null, ...state.guestNames];
+    // Somebody sitting out has no turn (2026-12-29).
     const people = names.map((n) => (n === state.forName
       ? { entries: state.entries }
-      : state.others.find((o) => o.name === n) || { entries: [] }));
+      : (!(n == null && ownerSitsOut(state)) && state.others.find((o) => o.name === n)) || { entries: [] }));
     const turn = nextPersonTurn(people, names.indexOf(state.forName), exerciseId, entryIndex);
     if (!turn) return false;
     const theirs = people[turn.pos];
@@ -1818,8 +1821,7 @@ export async function SessionView(workoutId) {
 
     const parked = state.others.find((o) => o.name === name);
     const theirEntries = state.forName === name ? state.entries : (parked ? parked.entries : []);
-    const recorded = (theirEntries || []).reduce(
-      (n, e) => n + e.sets.filter((s) => setIsRecorded(s, e.fields)).length, 0);
+    const recorded = workedIn(theirEntries);
 
     const doRemove = () => {
       // Off their chip first if they are the one being recorded for, so the
@@ -1836,7 +1838,7 @@ export async function SessionView(workoutId) {
     if (!recorded) { doRemove(); return; }
     confirmSheet({
       title: `Remove ${name}?`,
-      message: `${recorded} set${recorded === 1 ? '' : 's'} recorded for them will be deleted.`
+      message: `${doneWords(theirEntries)}. Their sets will be deleted.`
         + (meta.uid
           ? ' This workout will no longer be sent to them.'
           : ' They stay on your list of people.'),
@@ -2030,11 +2032,19 @@ export async function SessionView(workoutId) {
 
   function renderProgress() {
     const all = steps();
+    // 🔄 2026-12-29: GREEN MEANS ITS SETS ARE FINISHED, not that you walked past
+    // it. A set Skip left behind is behind you, but skipping all of them is not
+    // finishing the exercise.
+    const finished = (s) => {
+      const e = state.entries[s.entryIndex];
+      const mine = !e ? [] : s.round == null ? e.sets : e.sets.slice(s.round, s.round + 1);
+      return mine.some(isDone) && mine.every((x) => isDone(x) || x.skipped);
+    };
     setChildren(progress,
       ...all.map((s, i) =>
         el('span', {
           class: [
-            i < state.index ? 'done' : i === state.index ? 'current' : '',
+            i === state.index ? 'current' : finished(s) ? 'done' : '',
             // A superset's steps are marked, so the dots read as the shape of
             // the workout rather than as an undifferentiated row.
             s.group == null ? '' : 'grouped',
@@ -2433,6 +2443,56 @@ export async function SessionView(workoutId) {
   }
 
   /* ================================================================== *
+   * 🆕 A SLIP IS CAUGHT ON THE SET IT WAS TYPED ON — 2026-12-29.
+   *
+   * 1850 typed for 185 was saved and copied to every later set, and "typo?"
+   * showed one set late: Finished moved on in the same tap that committed the
+   * number. Now the FIRST Finished holds on that set with the warning showing,
+   * and a second one saves it, whatever it is: a real number is never blocked.
+   * The weight carries to the later sets only once it is not a slip, or has been
+   * accepted. One copy for the list and the Auto-guide.
+   * ================================================================== */
+  const typoShown = new WeakMap();   // row → the weight it was held at
+  const captionsIn = (name) => ratingsReady.has(personKey(name)) && historyReady.has(personKey(name));
+  function isTypo(entry, ex, row) {
+    const c = captionParts(entry, ex, row, false);
+    return Boolean(c && c.typo);
+  }
+  /** `done(hold)`, at once when the estimates are in; else as soon as they land
+   * (1.5 s at most: no answer means no hold). `owner` is the set `row` is in. */
+  function typoGate(entry, ex, row, owner, done) {
+    if (!owner.touched || !(entry.fields || []).includes('weight')) { done(false); return; }
+    const name = state.forName;
+    const decide = () => {
+      const seen = typoShown.get(row);
+      const same = seen && seen.weight === row.weight;
+      // A double tap is one tap: its second half does not accept the number.
+      if (same && Date.now() - seen.at < NEXT_GUARD_MS) { done(true); return; }
+      if (state.forName !== name || same || !isTypo(entry, ex, row)) { done(false); return; }
+      typoShown.set(row, { weight: row.weight, at: Date.now() });
+      toast('Check the weight. Tap again to keep it.');
+      done(true);
+    };
+    if (captionsIn(name)) { decide(); return; }
+    let went = false;
+    const once = () => { if (!went) { went = true; decide(); } };
+    captionDataFor(name).then(once, once);
+    setTimeout(once, 1500);
+  }
+  /** Set `i`'s weight just changed by hand: carry it on, unless it is a slip. */
+  function carryChange(entry, i, repaint) {
+    const set = entry.sets[i];
+    const ex = exMap.get(entry.exerciseId);
+    const name = state.forName;
+    if (captionsIn(name)) { if (!isTypo(entry, ex, set)) carryWeight(entry, i); return; }
+    captionDataFor(name).then(() => {
+      const at = entry.sets.indexOf(set);
+      if (at < 0 || (state.forName === name && isTypo(entry, ex, set))) return;
+      if (carryWeight(entry, at)) { saveDraft(state); if (repaint) repaint(); }
+    }).catch(() => {});
+  }
+
+  /* ================================================================== *
    * THE LINES ABOUT AN EXERCISE — one copy, two views (2026-09-27).
    *
    * The pane (renderPane) and the Auto-guide both show the coach's note, "Last
@@ -2449,7 +2509,12 @@ export async function SessionView(workoutId) {
      * the plan's own arithmetic for a reason you could not otherwise see. */
     const meta = (text, why) => el('div', { class: 'session-ex-meta' },
       why ? [text + ' ', helpDot(why)] : text);
-    const held = entry.layoffCap > 0 ? ` · held at last time's ${units.withUnit(entry.layoffCap)} after the break` : '';
+    // 🆕 2026-12-29: after a long break the start is LIGHTER than last time
+    // (Tim), and the suggestion says so in `note` ("10% lighter after 10 weeks
+    // off"). "Held at last time's X" would then be wrong, so the note replaces it.
+    const why = entry.suggestion && entry.suggestion.note ? ` · ${entry.suggestion.note}` : '';
+    const held = entry.layoffCap > 0
+      ? why || ` · held at last time's ${units.withUnit(entry.layoffCap)} after the break` : '';
     const tSpec = entry.targets ? summariseTargets(entry.targets.percents) : '';
     const rSpec = entry.repPlan ? summariseReps(entry.repPlan.specs) : '';
     return {
@@ -2458,7 +2523,7 @@ export async function SessionView(workoutId) {
         : null,
       last: entry.hadHistory
         ? el('div', { class: 'prefill-note' }, icon('check', 16),
-            el('span', {}, 'Last time: ', el('b', { text: entry.lastSummary })))
+            el('span', {}, 'Last time: ', el('b', { text: entry.lastSummary }), why))
         : null,
       targets: entry.targets
         ? (entry.targets.withheld === null
@@ -2709,9 +2774,16 @@ export async function SessionView(workoutId) {
         // the first number typed into a fresh set is what makes it one — so the
         // open row's button appears IN PLACE on that keystroke, the same way
         // the values do, rather than waiting for a rebuild.
-        if (r.lock) r.lock.classList.toggle('is-idle', !setIsRecorded(r.set, entry.fields));
+        if (r.lock) r.lock.classList.toggle('is-idle', !canFinish(r.set));
       }
     }
+
+    /* 🆕 2026-12-29: A SET THE AUTO-GUIDE SKIPPED SAYS SO HERE, and Finished
+     * brings it back. It looked like any other row, but Save would leave it out
+     * and its Finished button was hidden, so nothing on the row explained why. */
+    const canFinish = (s) => setIsRecorded(s.skipped ? { ...s, skipped: false } : s, entry.fields);
+    const rowText = (s) => fmtSet(s, entry.fields, entry.loadType)
+      + (isDone(s) ? '' : s.skipped ? ' · skipped' : '');
 
     /**
      * "Finished" / "Edit" on the right of a set row — see the Finished block
@@ -2734,7 +2806,7 @@ export async function SessionView(workoutId) {
       return el('button', {
         class: 'set-done-btn'
           + (lock.locked ? ' is-done' : '')
-          + (setIsRecorded(lock.set, entry.fields) ? '' : ' is-idle'),
+          + (canFinish(lock.set) ? '' : ' is-idle'),
         'aria-label': (lock.locked ? 'Edit ' : 'Finish ') + lock.name,
         onClick: lock.onToggle,
       }, lock.locked ? 'Edit' : 'Finished');
@@ -2833,7 +2905,8 @@ export async function SessionView(workoutId) {
           key: 'w' + k,
           num: () => el('span', { class: 'set-num warm-num', text: 'W' }),
           label: (t) => `Warm-up ${k + 1}: ${t}`,
-          valueText: () => fmtSet(wu, entry.fields, entry.loadType),
+          // Ticked or skipped in the Auto-guide (2026-12-29).
+          valueText: () => rowText(wu) + (wu.done ? ' ✓' : ''),
           onOpen: () => {
             entry.activeWarm = k;
             entry.activeDrop = null;
@@ -2888,6 +2961,50 @@ export async function SessionView(workoutId) {
       }
     }
 
+    /** Finished, on working set `i` of the exercise on screen. */
+    function finishRow(s, i) {
+      const wasDone = isDone(s);
+      s.done = true;
+      delete s.locked;
+      delete s.skipped;
+      // A weight held as a possible slip was not carried when it was typed.
+      if (!wasDone && s.touched && isTypo(entry, ex, s)) carryWeight(entry, i);
+      // The estimates were slow and the screen has moved on: finished, nothing else.
+      if (state.entries[step.entryIndex] !== entry || entry.sets[i] !== s) {
+        saveDraft(state);
+        renderAll({ keepScroll: true });
+        return;
+      }
+      // Rest starts when a set is FINISHED (2026-12-29), not each time a number
+      // on it changes; never mid-superset, and a drop set is finished as one.
+      if (step.restsAfter) startRest();
+      renderProgress();
+      // Finishing the OPEN set moves on to the next unfinished one of this
+      // exercise, if any (see the block above `goToStep`) — in a group workout,
+      // the NEXT PERSON's (`passTurn`, 2026-09-27); alone in a superset, the
+      // next exercise of the round (2026-12-29).
+      if (entry.active === i) {
+        entry.activeDrop = null;
+        if (passTurn(step.entryIndex, entry.exerciseId)) return;
+        const open = (x) => !isDone(x) && !x.skipped;
+        if (step.group != null) {
+          const all = steps();
+          const at = all.findIndex((x, j) => j > state.index && x.group === step.group
+            && open(state.entries[x.entryIndex].sets[x.round] || { done: true }));
+          if (at !== -1) {
+            const to = state.entries[all[at].entryIndex];
+            to.editing = true;
+            goToStep(at);
+            return;
+          }
+        }
+        const next = entry.sets.findIndex((x, j) => j > i && open(x));
+        if (next !== -1) { finishHandover = true; select(next, null); return; }
+      }
+      saveDraft(state);
+      renderPane({ keepScroll: true });
+    }
+
     function renderSets() {
       const rows = [];
       liveRows.length = 0;
@@ -2914,7 +3031,9 @@ export async function SessionView(workoutId) {
                 // Edit is opening: the only reason to edit is to change it.
                 delete s.done;
                 delete s.locked;
+                delete s.skipped;
                 select(i, null);
+                renderProgress();
               }
             : () => {
                 // A number still in a box is committed first: iOS keeps focus
@@ -2924,20 +3043,13 @@ export async function SessionView(workoutId) {
                 if (typing && typing.tagName === 'INPUT' && pane.contains(typing)) typing.blur();
                 // The button is hidden on a set with nothing in it, so this
                 // cannot be a tap that silently does nothing.
-                if (!setIsRecorded(s, entry.fields)) return;
-                s.done = true;
-                delete s.locked;
-                // Finishing the OPEN set moves on to the next unfinished one
-                // of this exercise, if any (see the block above `goToStep`) —
-                // in a group workout, the NEXT PERSON's (`passTurn`, 2026-09-27).
-                if (entry.active === i) {
-                  entry.activeDrop = null;
-                  if (passTurn(step.entryIndex, entry.exerciseId)) return;
-                  const next = entry.sets.findIndex((x, j) => j > i && !isDone(x));
-                  if (next !== -1) { finishHandover = true; select(next, null); return; }
-                }
-                saveDraft(state);
-                renderPane({ keepScroll: true });
+                if (!canFinish(s)) return;
+                // A number that looks like a slip is held once, on this set
+                // (`typoGate`), before it is finished or carried anywhere.
+                typoGate(entry, ex, s, s, (hold) => {
+                  if (hold) { select(i, null); return; }
+                  finishRow(s, i);
+                });
               },
         };
         const { row, live } = setRow({
@@ -2948,7 +3060,7 @@ export async function SessionView(workoutId) {
           key: 's' + i,
           num: () => el('span', { class: 'set-num', text: String(i + 1) }),
           label: (t) => `Set ${i + 1}: ${t}`,
-          valueText: () => fmtSet(s, entry.fields, entry.loadType),
+          valueText: () => rowText(s),
           onOpen: () => select(i, null),
           delLabel: `Delete set ${i + 1}`,
           onDelete: entry.sets.length > 1 ? () => {
@@ -2986,7 +3098,7 @@ export async function SessionView(workoutId) {
             // is a 22px glyph and the numbers beside it are what a thumb aims at.
             num: () => el('span', { class: 'set-num drop-num', text: '↳' }),
             label: (t) => `${miniLabel(entry.setType, di + 1)} of set ${i + 1}: ${t}`,
-            valueText: () => fmtSet(d, entry.fields, entry.loadType),
+            valueText: () => rowText(d),
             onOpen: () => select(i, di),
             delLabel: `Delete ${miniLabel(entry.setType, di + 1)}`,
             onDelete: () => {
@@ -3111,7 +3223,10 @@ export async function SessionView(workoutId) {
           // 🆕 2026-09-27, Tim: "Carry the change" — a new weight on a working
           // set moves the untouched sets after it (`carryWeight()`, the one
           // rule the Auto-guide uses too). `syncSetValues()` below repaints them.
-          if (f === 'weight' && !onWarm && entry.activeDrop == null) carryWeight(entry, entry.active);
+          // A possible slip waits for its second Finished (`carryChange`).
+          if (f === 'weight' && !onWarm && entry.activeDrop == null) {
+            carryChange(entry, entry.active, () => { if (setList.isConnected) syncSetValues(); });
+          }
           saveDraft(state);
           renderAssist();
           renderCaptions();
@@ -3123,18 +3238,6 @@ export async function SessionView(workoutId) {
             saveDraft(state);
             refreshWarmRows();
           }
-          // Recording a number IS finishing a set, so that is when rest starts.
-          // No extra button to remember to press mid-workout.
-          //
-          // ⚠️ Two exceptions, and they are the whole point of set types.
-          // Inside a superset, rest belongs after the LAST exercise of the
-          // round — a timer that started between them would be telling you to
-          // do the opposite of what a superset is. And on a drop set, the top
-          // set is not the end of the set: you strip the weight and carry on,
-          // so rest waits for a drop.
-          const midGroup = !step.restsAfter;
-          const midNestedSet = nested && !onWarm && entry.activeDrop == null;
-          if (!midGroup && !midNestedSet) startRest();
         },
       });
       if (wantsCaptions && (f === 'weight' || f === 'reps')) {
@@ -3657,7 +3760,7 @@ export async function SessionView(workoutId) {
    * `restore` puts the item back at its old index; it is refused once the
    * workout has been saved or discarded (no draft left to put it in).
    */
-  function offerUndo(message, restore) {
+  function offerUndo(message, restore, then) {
     toast(message, {
       action: {
         label: 'Undo',
@@ -3673,10 +3776,14 @@ export async function SessionView(workoutId) {
           restore();
           saveDraft(state);
           renderAll({ keepScroll: true });
+          // `renderAll` does not draw the Auto-guide (2026-12-29).
+          if (then) then();
+          else if (guide && guide.active()) guide.refresh();
         },
       },
     });
   }
+  let guide = null;
 
   /* "…and then when you click off it it goes back to being normal" — the other
    * half of Tim's morph, and the reason it is a listener on the PANE rather
@@ -3918,18 +4025,96 @@ export async function SessionView(workoutId) {
     return index + 1;
   }
 
-  async function swapExercise(index, newEx) {
+  /**
+   * 🆕 2026-12-29: THE NEW LIFT GETS THE SETS THAT ARE LEFT, at least one.
+   * Swapping after 2 of 4 used to add 4 more. Counted per person.
+   * ⚠️ SOLO LIFTS ONLY. In a superset a set is a round: two fresh sets beside a
+   * partner lift on round 3 are rounds 1 and 2, so both would be walked before
+   * it. A superset keeps its whole plan, as it always has.
+   */
+  const setsLeft = (e) => (e.group != null ? e.plannedSets
+    : Math.max(1, (e.sets || []).filter((s) => !isDone(s) && !s.touched && !s.skipped).length));
+
+  /** What a swap builds for one person. `plannedSets` stays the PLAN's number,
+   * since "Update <Workout>" writes it back to the saved workout. */
+  async function swapEntryFor(name, newEx, e) {
+    const built = await entryFor(name, newEx, {
+      plannedSets: setsLeft(e),
+      group: e.group,
+      setType: e.setType,
+      plannedMinis: e.plannedMinis,
+      swappedFrom: e.exerciseName,
+      swappedFromId: e.swappedFromId || e.exerciseId,
+    });
+    built.plannedSets = e.plannedSets;
+    return built;
+  }
+
+  /**
+   * 🆕 2026-12-29: how to take a swap back — read BEFORE it happens, for
+   * everybody it reaches. Returns a function that undoes it, or refuses (says
+   * so, changes nothing) once anybody has work on the new lift.
+   * The sets the swap set aside are the same objects, never copies, so nothing
+   * logged on the kept half since can be written over.
+   */
+  function swapUndo(index, newEx, touched) {
+    const was = touched.map((slot) => {
+      const e = slot.entries[index];
+      return {
+        name: slot.name, index: slot.index, ids: slot.entries.map((x) => x.exerciseId).join(),
+        entry: e, sets: e.sets, active: e.active, group: e.group, setType: e.setType,
+        warmed: (e.warmups || []).filter((w) => w.done).length, fresh: null,
+      };
+    });
+    const undo = () => {
+      const slots = was.map((w) => allSlots().find((s) => s.name === w.name));
+      const at = was.map((w, k) => (slots[k] ? slots[k].entries.indexOf(w.fresh) : -1));
+      const worked = was.some((w, k) => at[k] >= 0 && (workedIn([w.fresh])
+        || (w.fresh.warmups || []).filter((x) => x.done).length > w.warmed));
+      if (worked) { toast(`${newEx.name} already has sets, so it stays`); return; }
+      was.forEach((w, k) => {
+        if (at[k] < 0) return;
+        const slot = slots[k];
+        const kept = w.entry.sets;
+        const split = slot.entries.indexOf(w.entry);
+        if (split >= 0) {
+          // The kept half is untouched as a list: the old order. Changed since
+          // (a set added or deleted): what is there now, then the rest.
+          const same = kept !== w.sets && kept.every((s) => w.sets.includes(s))
+            && kept.length === w.keptCount;
+          w.entry.sets = same ? w.sets : [...kept, ...w.sets.filter((s) => !kept.includes(s) && !w.kept.includes(s))];
+          w.entry.group = w.group;
+          w.entry.setType = w.setType;
+          slot.entries.splice(at[k], 1);
+        } else {
+          slot.entries[at[k]] = w.entry;
+        }
+        w.entry.active = Math.min(w.active, w.entry.sets.length - 1);
+        const list = stepsFor(slot.entries.map((e) => ({ sets: e.sets.length, group: e.group })));
+        const back = list.findIndex((s) => s.entryIndex === slot.entries.indexOf(w.entry));
+        slot.index = slot.entries.map((x) => x.exerciseId).join() === w.ids ? w.index : Math.max(0, back);
+      });
+    };
+    /** Called once per person as their swap lands. */
+    undo.landed = (name, fresh) => {
+      const w = was.find((x) => x.name === name);
+      if (!w) return;
+      w.fresh = fresh;
+      w.kept = w.entry.sets === w.sets ? [] : w.entry.sets.slice();
+      w.keptCount = w.kept.length;
+    };
+    return undo;
+  }
+
+  async function swapExercise(index, newEx, { undoable = true } = {}) {
     const entry = state.entries[index];
     if (!entry || !newEx) return;
 
-    const fresh = await entryFromExercise(newEx, {
-      plannedSets: entry.plannedSets,
-      group: entry.group,
-      setType: entry.setType,
-      plannedMinis: entry.plannedMinis,
-      swappedFrom: entry.exerciseName,
-      swappedFromId: entry.swappedFromId || entry.exerciseId,
-    });
+    const forName = state.forName;
+    const fresh = await swapEntryFor(forName, newEx, entry);
+    const undo = swapUndo(index, newEx, [activeSlot, ...otherTargets()
+      .filter((slot) => slot.entries[index] && slot.entries[index].exerciseId === entry.exerciseId)]);
+    undo.landed(forName, fresh);
 
     /* 🚨 EVERYBODY ELSE SWAPS TOO (Tim, 2026-09-10), each against their own
      * history and their own recorded sets. ⚠️ ONLY WHERE IT IS THE SAME
@@ -3941,24 +4126,19 @@ export async function SessionView(workoutId) {
     for (const slot of otherTargets()) {
       const theirs = slot.entries[index];
       if (!theirs || theirs.exerciseId !== entry.exerciseId) { skipped.push(slot.name); continue; }
-      const built = await entryFor(slot.name, newEx, {
-        plannedSets: theirs.plannedSets,
-        group: theirs.group,
-        setType: theirs.setType,
-        plannedMinis: theirs.plannedMinis,
-        swappedFrom: theirs.exerciseName,
-        swappedFromId: theirs.swappedFromId || theirs.exerciseId,
-      });
+      const built = await swapEntryFor(slot.name, newEx, theirs);
       swapIn(slot, index, newEx, built);
+      undo.landed(slot.name, built);
     }
     /* ⚠️ ONE TOAST, NOT TWO. `toast()` sends the one already on screen away and
      * replaces it, so a skip notice followed by "Swapped to X" would flash the
      * first for a frame and then hide it — the message nobody reads is the one
      * saying somebody was left out. Same reason `removeExercise` builds its
      * sentence the same way. */
-    const said = (what) => toast(skipped.length
-      ? `${what} — ${skipped.join(' and ')} kept theirs`
-      : what);
+    const said = (what) => {
+      const words = skipped.length ? `${what} — ${skipped.join(' and ')} kept theirs` : what;
+      if (undoable) offerUndo(words, undo); else toast(words);
+    };
 
     /* 🚨 A SET YOU DID IS A SET YOU MOVED PAST — `locked` — 2026-09-27.
      *
@@ -3988,6 +4168,7 @@ export async function SessionView(workoutId) {
     const recorded = entry.sets.filter((s) => isDone(s) || s.touched);
     if (recorded.length) {
       entry.sets = recorded;
+      undo.landed(forName, fresh);   // now that its kept half is known
       entry.active = Math.min(entry.active, recorded.length - 1);
       entry.activeDrop = null;
       // ⚠️ The kept half leaves the superset. A group's rounds are walked by
@@ -4056,7 +4237,23 @@ export async function SessionView(workoutId) {
       }
     };
 
+    /* 🆕 2026-12-29: REMOVING ANOTHER EXERCISE LEAVES YOU WHERE YOU WERE. It
+     * always landed on the slot the removed one had. Held as the entry and its
+     * round, because every step after the removed one is renumbered. */
+    const walkOf = (slot) => stepsFor(slot.entries.map((e) => ({ sets: e.sets.length, group: e.group })));
+    const placeOf = (slot) => {
+      const st = walkOf(slot)[slot.index];
+      return st ? { entry: slot.entries[st.entryIndex], round: st.round } : null;
+    };
+    const stepAt = (slot, place) => {
+      if (!place) return -1;
+      const all = walkOf(slot);
+      const at = all.findIndex((s) => slot.entries[s.entryIndex] === place.entry && s.round === place.round);
+      return at >= 0 ? at : all.findIndex((s) => slot.entries[s.entryIndex] === place.entry);
+    };
+
     const doRemove = () => {
+      const mine = placeOf(activeSlot);
       /* 🚨 EVERYBODY ELSE LOSES IT TOO (Tim, 2026-09-10) — but only where it is
        * the same exercise, and never where it would empty somebody's workout.
        * The active person's own "this is the only exercise" guard is above;
@@ -4069,15 +4266,19 @@ export async function SessionView(workoutId) {
           skipped.push(slot.name);
           continue;
         }
+        const theirPlace = placeOf(slot);
         removeFrom(slot, index);
         const n = stepCountOf(slot);
-        slot.index = n ? Math.max(0, Math.min(slot.index, n - 1)) : 0;
+        const kept = stepAt(slot, theirPlace);
+        slot.index = kept >= 0 ? kept : n ? Math.max(0, Math.min(slot.index, n - 1)) : 0;
       }
       removeFrom(activeSlot, index);
       // Land on the exercise that now occupies this slot (or the new last one)
       // — state.index walks STEPS, not entries, for the reason the swap's
       // split path spells out. goToStep() clamps, saves and renders.
-      const at = steps().findIndex((s) => s.entryIndex === Math.min(index, state.entries.length - 1));
+      const stay = stepAt(activeSlot, mine);
+      const at = stay >= 0 ? stay
+        : steps().findIndex((s) => s.entryIndex === Math.min(index, state.entries.length - 1));
       goToStep(at >= 0 ? at : 0);
       // ⚠️ One toast, for the reason swapExercise's `said()` gives: a second
       // call replaces the first, and the one that would be lost is the one
@@ -4086,11 +4287,16 @@ export async function SessionView(workoutId) {
         + (skipped.length ? ` — ${skipped.join(' and ')} kept theirs` : ''));
     };
 
-    const recorded = entry.sets.filter((s) => setIsRecorded(s, entry.fields)).length;
-    if (!recorded) { doRemove(); return; }
+    // 🔄 2026-12-29: EVERYBODY IT WILL BE DELETED FOR, not only whoever is on
+    // screen, and only sets somebody finished or typed.
+    const going = [entry, ...otherTargets()
+      .filter((slot) => slot.entries.length > 1 && slot.entries[index]
+        && slot.entries[index].exerciseId === entry.exerciseId)
+      .map((slot) => slot.entries[index])];
+    if (!workedIn(going)) { doRemove(); return; }
     confirmSheet({
       title: `Remove ${entry.exerciseName}?`,
-      message: `${recorded} recorded set${recorded === 1 ? '' : 's'} will be deleted with it. `
+      message: `${doneWords(going)}. They will be deleted with it. `
         + 'Your saved workout is not changed.',
       confirmLabel: 'Remove',
       onConfirm: doRemove,
@@ -4258,7 +4464,8 @@ export async function SessionView(workoutId) {
     const targets = plan.map((p) => ({ entry: state.entries[p.index], to: p.to }));
     for (const t of targets) {
       const at = state.entries.indexOf(t.entry);
-      if (at >= 0) await swapExercise(at, t.to);
+      // No Undo on these: one toast per lift would only offer the last one back.
+      if (at >= 0) await swapExercise(at, t.to, { undoable: false });
     }
     renderAll({ keepScroll: true });
     const left = kind === 'full' ? 0 : state.entries.filter((e) => {
@@ -4474,12 +4681,10 @@ export async function SessionView(workoutId) {
       const hereIndex = step ? step.entryIndex : -1;
 
       const rows = state.entries.map((entry, i) => {
-        const recorded = entry.sets.filter((s) => setIsRecorded(s, entry.fields)).length;
         const bits = [];
         if (i === hereIndex) bits.push('On this one now');
-        bits.push(recorded
-          ? `${recorded} set${recorded === 1 ? '' : 's'} recorded`
-          : 'Nothing recorded yet');
+        // 🔄 2026-12-29: last time's untouched numbers read as "4 sets recorded".
+        bits.push(`${entry.sets.filter(isDone).length} of ${entry.sets.length} done`);
         if (entry.group != null) bits.push('superset');
         if (entry.swappedFrom) bits.push(`swapped in for ${entry.swappedFrom}`);
         else if (entry.addedToday) bits.push('added today');
@@ -5201,13 +5406,11 @@ export async function SessionView(workoutId) {
     const discardBtn = el('button', {
       class: 'btn danger save-discard',
       text: 'Discard workout',
-      // `draftRecordedSets` — everyone's, guests included — because
-      // `clearDraft()` below deletes everyone's.
-      onClick: () => { const lost = draftRecordedSets(state); confirmSheet({
+      // Everyone's, guests included, because `clearDraft()` below deletes
+      // everyone's. It always asks, whatever is in it.
+      onClick: () => { confirmSheet({
         title: 'Discard this workout?',
-        message: lost
-          ? `${lost} recorded set${lost === 1 ? '' : 's'} will be deleted. This cannot be undone.`
-          : 'Nothing was recorded in it, so nothing is lost.',
+        message: `${doneWords(allEntries(state))}. Everything in it will be deleted. This cannot be undone.`,
         confirmLabel: 'Discard',
         danger: true,
         onConfirm: () => { clearDraft(); go('#/home'); },
@@ -5480,12 +5683,14 @@ export async function SessionView(workoutId) {
          * that ends the session. */
         entries.length
           ? el('div', { class: 'finish-record' },
-              ...entries.map((e) => el('div', { class: 'finish-ex' },
+              // The saved rows carry no fields or load type: the library has them
+              // (2026-12-29, "60 lbs/side" read "60 lbs").
+              ...entries.map((e) => ({ ...e, ex: exMap.get(e.exerciseId) || {} })).map((e) => el('div', { class: 'finish-ex' },
                 exerciseLabel({ exercise: exMap.get(e.exerciseId), name: e.exerciseName,
                   tag: 'div', className: 'finish-ex-name' }),
                 el('div', { class: 'finish-ex-sets' },
                   ...e.sets.map((set, i) => el('span', { class: 'finish-set' },
-                    fmtSet(set, e.fields || ['weight', 'reps'], e.loadType || null)
+                    fmtSet(set, e.ex.fields || ['weight', 'reps'], e.ex.loadType || null)
                     + (i < e.sets.length - 1 ? ' ·' : ''))),
                 ),
               )),
@@ -5759,7 +5964,7 @@ export async function SessionView(workoutId) {
    * button; it drives THIS runner's own fields through the hooks below, so
    * Edit lands on the same set. `captions` is the pane's own caption content
    * (`captionParts()`), so the guide shows the same "% of max" and reps. */
-  const guide = attachGuide({
+  guide = attachGuide({
     getState: () => state,
     exMap,
     save: () => saveDraft(state),
@@ -5787,6 +5992,7 @@ export async function SessionView(workoutId) {
     // Swap and + Set (2026-09-27): the runner's own sheet and add-set code.
     swap: openSwapFor,
     addSet: addSetAt,
+    typoGate, isTypo, carry: carryChange, offerUndo,
     // 🆕 2026-09-27 (overhaul ST-15): the next new workout opens in this view.
     // Written only when it changes, through the settings queue.
     rememberView: (view) => {

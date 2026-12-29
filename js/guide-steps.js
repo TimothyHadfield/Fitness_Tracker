@@ -43,17 +43,21 @@
 //     screen shows as Finish.
 
 import { stepsFor, minisOf, isNested, miniLabel, MYO } from './set-types.js';
-import { hasNumbers, setIsRecorded } from './session-draft.js';
+import { hasNumbers, setIsRecorded, ownerSitsOut } from './session-draft.js';
 
 const nameOf = (n) => (n == null ? null : n);
 
-/** Everybody in the workout in PILL ORDER, each `{ name, entries }`. */
+/** Everybody in the workout in PILL ORDER, each `{ name, entries }`; `out` on
+ * "You" while sitting out, who keeps their list but is never given a turn
+ * (2026-12-29). */
 export function peopleInOrder(d) {
   const names = [null, ...((d && d.guestNames) || [])];
+  const out = ownerSitsOut(d);
   return names.map((n) => {
-    if (n === nameOf(d.forName)) return { name: n, entries: d.entries || [] };
+    const on = n == null && out ? { out: true } : {};
+    if (n === nameOf(d.forName)) return { name: n, entries: d.entries || [], ...on };
     const parked = (d.others || []).find((o) => nameOf(o.name) === n);
-    return { name: n, entries: (parked && parked.entries) || [] };
+    return { name: n, entries: (parked && parked.entries) || [], ...on };
   });
 }
 
@@ -167,6 +171,7 @@ function anyOpen(people, from) {
   const n = people.length;
   for (let k = 1; k <= n; k++) {
     const p = people[(from + k) % n];
+    if (p.out) continue;
     for (let i = 0; i < p.entries.length; i = blockRange(p.entries, i)[1]) {
       const open = firstOpen(p.entries, i);
       if (open) return asStep(p.name, open);
@@ -201,12 +206,13 @@ export function nextStep(d, cur) {
   // 2. End of a turn: the next person in pill order with something left here.
   for (let k = 1; k < n; k++) {
     const p = people[(pos + k) % n];
+    if (p.out) continue;
     const i = theirs(p.entries, cur.entryIndex, here.exerciseId);
     const open = i >= 0 ? firstOpen(p.entries, i) : null;
     if (open) return asStep(p.name, open);
   }
   // 3. Nobody else: this person's next unfinished item on the block.
-  const own = firstOpen(mine, cur.entryIndex);
+  const own = people[pos].out ? null : firstOpen(mine, cur.entryIndex);
   if (own) return asStep(people[pos].name, own);
   // 4. The next block with anything unfinished, next person in pill order first.
   let j = blockRange(mine, cur.entryIndex)[1];
@@ -214,6 +220,7 @@ export function nextStep(d, cur) {
     const exId = mine[j].exerciseId;
     for (let k = 1; k <= n; k++) {
       const p = people[(pos + k) % n];
+      if (p.out) continue;
       const i = theirs(p.entries, j, exId);
       const open = i >= 0 ? firstOpen(p.entries, i) : null;
       if (open) return asStep(p.name, open);
@@ -264,6 +271,7 @@ export function prevStep(d, cur) {
   // 2. The start of a turn: the person before, if their turn was just now.
   for (let k = 1; k < n; k++) {
     const p = people[(pos - k + n) % n];
+    if (p.out) continue;
     const i = locate(p.entries, cur.entryIndex, here.exerciseId);
     const last = i >= 0 ? lastDone(p.entries, i) : null;
     if (!last) continue;
@@ -280,6 +288,7 @@ export function prevStep(d, cur) {
   const exId = mine[j].exerciseId;
   for (let k = 1; k <= n; k++) {
     const p = people[(pos - k + n) % n];
+    if (p.out) continue;
     const i = locate(p.entries, j, exId);
     const last = i >= 0 ? lastDone(p.entries, i) : null;
     if (last) return asStep(p.name, last);
@@ -298,6 +307,7 @@ export function lastStep(d) {
   const pos = posOf(people, d.forName);
   for (let k = 0; k < people.length; k++) {
     const p = people[(pos + k) % people.length];
+    if (p.out) continue;
     const starts = [];
     for (let i = 0; i < p.entries.length; i = blockRange(p.entries, i)[1]) starts.push(i);
     for (let b = starts.length - 1; b >= 0; b--) {
@@ -321,6 +331,11 @@ export function startStep(d) {
   const st = walk[Math.max(0, Math.min(Number(d.index) || 0, walk.length - 1))];
   if (!st) return anyOpen(people, selfFirst);
   const name = nameOf(d.forName);
+  if (people[self].out) {
+    // Sitting out and on screen: the next person's place on this exercise.
+    const at = { name, entryIndex: st.entryIndex, kind: 'set', index: -1 };
+    return nextStep(d, at);
+  }
   // A warm-up the runner has open is where you are, even if it is done.
   const e = entries[st.entryIndex];
   if (e && e.group == null && e.activeWarm != null && warmsOf(e)[e.activeWarm]
