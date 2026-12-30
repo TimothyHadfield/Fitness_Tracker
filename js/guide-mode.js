@@ -107,6 +107,7 @@
 import { el, icon, setChildren, toast, stepper, fmtSet, toggleHelp } from './ui.js';
 import { LOAD_LABEL, loggingNoteFor, bodyWeightFractionFor, plateLoadFor } from './exercises.js';
 import { stepsFor, minisOf, miniLabel } from './set-types.js';
+import { filledFromAbove } from './session-draft.js';
 import { plateLoad, inventoryFor } from './plates.js';
 import * as units from './units.js';
 import { barView } from './bar-view.js';
@@ -171,23 +172,9 @@ function fitBox(box) {
  * set, a real set above to copy. Never a Finished set (Back onto one).
  */
 export function fillFromAbove(entry, i) {
-  if (!entry || entry.hadHistory || i <= 0 || i >= (entry.sets || []).length) return false;
-  const fields = entry.fields || [];
-  const s = entry.sets[i];
-  if (isDoneSet(s)) return false;
-  if (!s.prefilled && fields.some((f) => Number(s[f]) > 0)) return false;
-  if (Array.isArray(s.minis) && s.minis.length) return false;
-  for (let j = i - 1; j >= 0; j--) {
-    const src = entry.sets[j];
-    if (!src.prefilled && fields.some((f) => Number(src[f]) > 0)) {
-      const picked = {};
-      for (const f of fields) picked[f] = typeof src[f] === 'number' ? src[f] : 0;
-      entry.sets[i] = { ...s, ...picked };
-      delete entry.sets[i].prefilled;
-      return true;
-    }
-  }
-  return false;
+  const filled = filledFromAbove(entry, i);
+  if (filled) entry.sets[i] = filled;
+  return Boolean(filled);
 }
 
 export function attachGuide(ctx) {

@@ -174,6 +174,7 @@ globalThis.sessionStorage = globalThis.localStorage;
   const store = new Map();   // url -> etag
   const resp = (tag, type = 'basic') => ({
     ok: true, type, headers: new Map([['etag', tag]]), clone() { return this; },
+    arrayBuffer: async () => new TextEncoder().encode(`file at ${tag}`).buffer,
   });
   const cache = {
     async match(u) { const k = abs(u); return store.has(k) ? resp(store.get(k)) : undefined; },

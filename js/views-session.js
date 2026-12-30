@@ -14,7 +14,7 @@ import {
 import { alternativesFor } from './exercise-families.js';
 import {
   saveDraft, loadDraft, clearDraft, liveDraft, staleDraft,
-  isUnopened, ownerSitsOut, savedSets, savedPeople, savedSetCount,
+  isUnopened, ownerSitsOut, savedSets, savedPeople, savedSetCount, filledFromAbove,
   unfinishedPeople, unansweredPeople, answerUnfinished,
   hasNumbers, setIsRecorded, workedSets, workedIn, doneWords, allEntries, activeSeconds, nextPersonTurn,
   draftStorageFull, onDraftStorage, stepsBackFromHere, stampTrail, EMPTY_SESSION_ID,
@@ -2681,33 +2681,9 @@ export async function SessionView(workoutId) {
      * set twice.
      */
     function fillOnOpen(i) {
-      if (entry.hadHistory || i <= 0 || i >= entry.sets.length) return;
-      const s = entry.sets[i];
-      // ⚠️ A SET STILL MARKED `prefilled` COUNTS AS EMPTY HERE (2026-08-29).
-      // Since a never-done exercise opens at 10 reps rather than at zeros, the
-      // old "does it have any number in it" test said every set was already
-      // filled and this stopped running at all — so set 2 of a first-ever
-      // exercise no longer inherited the weight just typed into set 1. Empty
-      // has always meant "nobody has put anything here", and a number the app
-      // worked out is not somebody putting something there.
-      if (!s.prefilled && entry.fields.some((f) => Number(s[f]) > 0)) return;
-      if (minisOf(s).length) return;
-      // The nearest set above with anything in it — not strictly i-1, so
-      // skipping a set does not hand the next one a row of zeros. Same rule:
-      // a set nobody has touched is not a source worth copying.
-      for (let j = i - 1; j >= 0; j--) {
-        const src = entry.sets[j];
-        if (!src.prefilled && entry.fields.some((f) => Number(src[f]) > 0)) {
-          // Fields only. A drop hangs off the set it was stripped from and the
-          // app has never claimed to know how much lighter it is, so copying
-          // one into a set nobody has reached yet would be a guess arriving
-          // before the question.
-          entry.sets[i] = { ...s, ...pickFields(src, entry.fields) };
-          // Filled from a set somebody really did, so it is no longer a guess.
-          delete entry.sets[i].prefilled;
-          return;
-        }
-      }
+      // The conditions, and the copy, are `filledFromAbove()` in session-draft.js.
+      const filled = filledFromAbove(entry, i);
+      if (filled) entry.sets[i] = filled;
     }
 
     function select(i, dropIndex) {

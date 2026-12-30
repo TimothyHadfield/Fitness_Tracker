@@ -2784,6 +2784,7 @@ export const store = {
   async logBodyWeight(weight, date) {
     const w = Number(weight);
     if (!(w > 0)) throw new Error('Enter a weight.');
+    if (w > MAX_BODY_LB) throw new Error('That weight is too high.');
     const day = date || todayISO();
     let row = null;
     await rmw('bodyWeight', (rows) => {
@@ -2900,9 +2901,8 @@ export const store = {
     if (gender !== undefined) patch.gender = gender || null;
     if (birthYear !== undefined) {
       const y = Number(birthYear);
-      patch.birthYear = Number.isFinite(y) && y >= 1900 && y <= new Date().getFullYear()
-        ? Math.round(y)
-        : null;
+      // Only a year that gives an age: one that is kept and then ignored looks accepted.
+      patch.birthYear = ageFromBirthYear(y) ? Math.round(y) : null;
     }
     const saved = await this.saveSettings(patch);
     /* ⚠️ FRIENDS' COPIES FOLLOW BODY DETAILS TOO — 2026-09-26. Gender decides the
@@ -2994,6 +2994,21 @@ export const store = {
     await afterWholesale([]);
   },
 };
+
+// The heaviest body weight that can be typed in, in pounds: the same limit an
+// imported file has (import-file.js). Weigh-ins already saved are left alone.
+export const MAX_BODY_LB = 800;
+
+/** Said when a body weight is past it, in the unit it was typed in. */
+export function bodyWeightHelp(unit) {
+  return `Enter a weight up to ${unit === 'kg' ? `${Math.floor(MAX_BODY_LB / 2.2046226218)} kg` : `${MAX_BODY_LB} lbs`}`;
+}
+
+/** Said when a birth year gives no age (the limits in `ageFromBirthYear()`). */
+export function birthYearHelp() {
+  const y = new Date().getFullYear();
+  return `Enter a birth year from ${y - 120} to ${y - 5}`;
+}
 
 // Birth year is stored, never age. Age would silently go stale — someone who
 // entered 34 stays 34 forever and quietly drifts into the wrong comparison band.

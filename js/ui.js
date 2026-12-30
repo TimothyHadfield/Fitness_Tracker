@@ -2216,6 +2216,11 @@ export function relativeDay(iso) {
  * steps hint instead of a second, small drawing. */
 // A typed weight above this (in pounds) is refused as a keypad slip.
 export const MAX_TYPED_LB = 5000;
+// And reps (2026-12-30: 99999 was saved as a personal best). 200 is what an
+// imported file is held to (lift-import.js); a lift with no weight on it, such
+// as jumping jacks, really does go past that.
+export const MAX_TYPED_REPS = 200;
+export const MAX_TYPED_REPS_NO_WEIGHT = 1000;
 
 export function stepper({ field, value, onChange, suffix, exercise, duration = false, plates = true }) {
   const meta = FIELD_META[field];
@@ -2228,6 +2233,13 @@ export function stepper({ field, value, onChange, suffix, exercise, duration = f
   const step = isWeight ? units.weightStep() : isDuration ? 60 : meta.step;
   const inbound = (v) => (isWeight ? units.toDisplay(v) : Number(v));
   const outbound = (v) => (isWeight ? units.fromDisplay(v) : v);
+  const most = isWeight ? MAX_TYPED_LB
+    : field !== 'reps' ? Infinity
+      : exercise && exercise.fields && !exercise.fields.includes('weight') ? MAX_TYPED_REPS_NO_WEIGHT
+        : MAX_TYPED_REPS;
+  // Asked only of a NEW number. One already saved past the limit still shows,
+  // and can be stepped down or typed over.
+  const tooMuch = (v) => outbound(v) > most;
 
   let current = value == null ? 0 : inbound(value);
 
@@ -2345,6 +2357,7 @@ export function stepper({ field, value, onChange, suffix, exercise, duration = f
    * multiple of the step in the direction pressed (111.1 → 112.5), and later
    * presses step from there. A typed value is untouched until ± is pressed. */
   function bump(dir) {
+    if (dir > 0 && tooMuch(current + step)) return;
     if (isWeight) {
       // "On the grid" within half a display decimal, because kilograms come
       // back from pounds as 59.9999… and must not read as off it.
@@ -2424,11 +2437,11 @@ export function stepper({ field, value, onChange, suffix, exercise, duration = f
   input.addEventListener('blur', () => {
     // A comma is a decimal point on some keypads ("62,5" kg).
     let raw = field === 'time' ? parseTime(input.value, { bareMinutes: isDuration }) : parseFloat(String(input.value).replace(',', '.'));
-    // Nothing anyone lifts weighs 5000 lb; a number past it is a slip of the
-    // keypad, and the box goes back to what it held.
+    // Nothing anyone lifts weighs 5000 lb, and nobody does 99999 reps; a number
+    // past the limit is a slip of the keypad, and the box goes back to what it held.
     // Silently: a refused number changes nothing, so it must not count as the
     // touch that makes a pre-filled set real.
-    if (isWeight && !Number.isNaN(raw) && outbound(raw) > MAX_TYPED_LB) { set(current, true); return; }
+    if (!Number.isNaN(raw) && tooMuch(raw)) { set(current, true); return; }
     set(Number.isNaN(raw) ? current : raw);
   });
   input.addEventListener('keydown', (e) => {
@@ -2437,7 +2450,7 @@ export function stepper({ field, value, onChange, suffix, exercise, duration = f
     else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !isDuration) {
       e.preventDefault();
       const typed = parseFloat(String(input.value).replace(',', '.'));
-      if (!Number.isNaN(typed) && !(isWeight && outbound(typed) > MAX_TYPED_LB)) current = typed;
+      if (!Number.isNaN(typed) && !tooMuch(typed)) current = typed;
       bump(e.key === 'ArrowUp' ? 1 : -1);
       selectAll();
     }

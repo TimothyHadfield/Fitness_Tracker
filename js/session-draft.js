@@ -336,6 +336,46 @@ export function savedSets(e) {
   return (e.sets || []).filter((s) => setIsRecorded(s, e.fields || []));
 }
 
+/**
+ * THE FIRST TIME YOU EVER DO A LIFT, what set `i` becomes when it is opened: a
+ * copy with the numbers of the nearest set above that has some of its own (Tim,
+ * 2026-08-24). Null when there is nothing to fill. The one rule for the list,
+ * the Auto-guide, and the sets nobody finished (`countedEntry()`).
+ *
+ * Only into a set with nothing in it, where a number the app worked out
+ * (`prefilled`) counts as nothing, both here and in the set above. Not with
+ * history: those sets hold last time's numbers. Fields only, never a drop.
+ */
+export function filledFromAbove(entry, i) {
+  const sets = (entry && entry.sets) || [];
+  if (!entry || entry.hadHistory || i <= 0 || i >= sets.length) return null;
+  const fields = entry.fields || [];
+  const s = sets[i];
+  if (!s || s.done || s.locked || minisOf(s).length) return null;
+  if (!s.prefilled && hasNumbers(s, fields)) return null;
+  for (let j = i - 1; j >= 0; j--) {
+    if (sets[j].prefilled || !hasNumbers(sets[j], fields)) continue;
+    const out = { ...s };
+    for (const f of fields) out[f] = typeof sets[j][f] === 'number' ? sets[j][f] : 0;
+    delete out.prefilled;   // from a set somebody did, so no longer a guess
+    return out;
+  }
+  return null;
+}
+
+/**
+ * An entry as "Count them" means it. On a first-ever lift the sets not opened
+ * yet still held the app's guess, so the question left them out of its number
+ * and "Count them" dropped them without a word (2026-12-30). They are sets on
+ * the screen nobody finished, so they are asked about, and counted as they
+ * would open. A set with no real set above it is still never invented.
+ */
+function countedEntry(e) {
+  const sets = (e.sets || []).map((s, i) =>
+    (setIsRecorded(s, e.fields || []) || s.skipped ? s : filledFromAbove(e, i) || s));
+  return { ...e, sets };
+}
+
 /* ------------------------------------------------------------------ *
  * 🆕 2026-12-29 — THE SETS NOBODY FINISHED, asked about once at the end
  * (docs/workout-screen-plan.md, phase 1B).
@@ -359,7 +399,7 @@ const answerKey = (name) => (name == null ? 'you' : 'g:' + name);
 const isFinal = (s) => Boolean(s.done || s.locked || s.reopened || minisOf(s).length);
 
 /**
- * Who has sets Save would store that nobody finished: `{ name, sets, typed }`
+ * Who has sets nobody finished that "Count them" would store: `{ name, sets, typed }`
  * each, `typed` being the ones with a number changed by hand. Empty when no
  * working set was finished by anybody — then nobody is marking sets, and Save
  * does what it always did.
@@ -368,7 +408,7 @@ export function unfinishedPeople(d) {
   const people = activePeople(d);
   if (!people.some((p) => (p.entries || []).some((e) => savedSets(e).some((s) => s.done || s.locked || s.reopened)))) return [];
   return people.map((p) => {
-    const left = (p.entries || []).flatMap(savedSets).filter((s) => !isFinal(s));
+    const left = (p.entries || []).map(countedEntry).flatMap(savedSets).filter((s) => !isFinal(s));
     return { name: p.name, sets: left.length, typed: left.filter((s) => s.touched).length };
   }).filter((p) => p.sets);
 }
@@ -392,8 +432,9 @@ export function answerUnfinished(d, name, answer) {
 export function savedPeople(d) {
   return activePeople(d).map((p) => {
     const answer = (d.unfinished || {})[answerKey(p.name)];
-    const entries = answer !== 'out' ? (p.entries || [])
-      : (p.entries || []).map((e) => ({ ...e, sets: savedSets(e).filter(isFinal) }));
+    const entries = answer === 'out' ? (p.entries || []).map((e) => ({ ...e, sets: savedSets(e).filter(isFinal) }))
+      : answer === 'keep' ? (p.entries || []).map(countedEntry)
+      : (p.entries || []);
     return {
       name: p.name,
       entries: entries.filter((e) => savedSets(e).length

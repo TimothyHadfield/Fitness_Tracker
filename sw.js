@@ -319,7 +319,7 @@ function fetchShell() {
         if (!hit) return;
         const res = await fetch(new Request(url, { cache: 'no-cache' }));
         if (!res || !res.ok || res.type !== 'basic') return;
-        if (isDifferent(hit, res)) await announceUpdate();
+        if (await isDifferent(hit, res)) await announceUpdate();
         await cache.put(url, res.clone());
       } catch (_) { /* offline, and that is not an error here */ }
     }));
@@ -394,7 +394,7 @@ self.addEventListener('fetch', (e) => {
         // Served the cached shell because the network was slow (below)? Then
         // a changed page is a deploy this load did not get: say so, as for
         // any other shell file.
-        if (servedCached && old && isDifferent(old, fresh)) announceUpdate();
+        if (servedCached && old && await isDifferent(old, fresh)) announceUpdate();
         await cache.put('./index.html', fresh.clone()).catch(() => {});
       }
       return fresh;
@@ -437,7 +437,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req);
-    const spawn = fetch(req).then((res) => {
+    const spawn = fetch(req).then(async (res) => {
       // Only store real, complete responses. An opaque or partial one cached
       // here would be served back as a corrupt asset later.
       if (res && res.ok && res.type === 'basic') {
@@ -451,13 +451,19 @@ self.addEventListener('fetch', (e) => {
         // So: notice when the file that just arrived differs from the one we
         // served, and tell the page. The page decides what to do about it —
         // a service worker must never reload somebody mid-set.
-        if (hit && isDifferent(hit, res)) announceUpdate();
+        // Compared with a second copy out of the cache: the page has `hit`.
+        const old = hit && await cache.match(req);
+        if (old && await isDifferent(old, res)) announceUpdate();
         cache.put(req, res.clone());
       }
       return res;
     }).catch(() => null);
 
-    if (hit) return hit;                    // instant, and works with no signal
+    if (hit) {
+      // Not cut off half-way through the comparison, where the browser allows it.
+      try { e.waitUntil(spawn); } catch (_) { /* the next load asks again */ }
+      return hit;                           // instant, and works with no signal
+    }
     const fresh = await spawn;
     return fresh || Response.error();
   })());
@@ -466,17 +472,30 @@ self.addEventListener('fetch', (e) => {
 /**
  * Has this asset actually changed?
  *
- * ETag first — GitHub Pages sends a strong one and it is exact. Last-Modified
- * is the fallback. If neither header is present we say NO rather than yes: a
- * false positive here nags the user on every single load, which is worse than
- * missing an update they will pick up on the next visit anyway.
+ * The headers can only say SAME. The same ETag (or, without one, the same
+ * Last-Modified) is the same file, and nothing is read. If neither header is
+ * present we say NO rather than yes: a false positive here nags the user on
+ * every single load, which is worse than missing an update they will pick up
+ * on the next visit anyway.
+ *
+ * ⚠️ DIFFERENT HEADERS ARE NOT A DIFFERENT FILE (2026-12-30). GitHub's servers
+ * stamp one deploy up to 6 s apart, and the ETag is made from that time, so
+ * the bar said "A new version is ready" on 4 of 10 reloads with nothing
+ * deployed. When they differ, the contents decide.
+ *
+ * `cached` must be a copy nobody has read: never the one a page was handed.
  */
-function isDifferent(cached, fresh) {
-  const tag = (r) => r.headers.get('etag');
-  const mod = (r) => r.headers.get('last-modified');
-  if (tag(cached) && tag(fresh)) return tag(cached) !== tag(fresh);
-  if (mod(cached) && mod(fresh)) return mod(cached) !== mod(fresh);
-  return false;
+async function isDifferent(cached, fresh) {
+  const same = (h) => {
+    const a = cached.headers.get(h);
+    const b = fresh.headers.get(h);
+    return a && b ? a === b : null;
+  };
+  const known = same('etag') ?? same('last-modified');
+  if (known !== false) return false;
+  const [a, b] = (await Promise.all([cached.clone().arrayBuffer(), fresh.clone().arrayBuffer()]))
+    .map((buf) => new Uint8Array(buf));
+  return a.length !== b.length || a.some((byte, i) => byte !== b[i]);
 }
 
 // ⚠️ A FLAG, not just a broadcast, and that distinction is the whole thing

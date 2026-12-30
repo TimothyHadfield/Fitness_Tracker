@@ -7,7 +7,7 @@
 // Body weight doubles as the Tier 1 body-weight trend, so it is logged as a
 // dated series rather than a single profile field.
 
-import { store } from './store.js';
+import { store, ageFromBirthYear, birthYearHelp, bodyWeightHelp, MAX_BODY_LB } from './store.js';
 import {
   el, screenShell, toast, emptyState, confirmSheet, iconBtn,
   fmtDateShort, trimNum,
@@ -76,7 +76,11 @@ export async function ProfileView() {
     max: String(new Date().getFullYear()),
     value: profile.birthYear || '',
     onChange: async (e) => {
-      await store.saveProfile({ birthYear: e.target.value });
+      const typed = e.target.value.trim();
+      // A year that gives no age is not saved, and says so; the box goes back.
+      if (typed ? ageFromBirthYear(typed) : !e.target.validity || !e.target.validity.badInput) {
+        await store.saveProfile({ birthYear: typed });
+      } else toast(birthYearHelp());
       refresh();
     },
   });
@@ -103,6 +107,7 @@ export async function ProfileView() {
     onClick: async () => {
       const v = Number(weightInput.value);
       if (!(v > 0)) { toast('Enter a weight'); return; }
+      if (units.fromDisplay(v) > MAX_BODY_LB) { toast(bodyWeightHelp(units.units())); return; }
       // Typed in whatever unit is on screen; stored in pounds, always.
       await store.logBodyWeight(units.fromDisplay(v));
       toast('Weight saved');
@@ -178,7 +183,9 @@ export async function ProfileView() {
         // ⚠️ The age STAYS on the screen and does not go in the ?. It is the
         // app reading back what it made of what you typed — a fact about this
         // account rather than an explanation of the field.
-        profile.age ? el('div', { class: 'field-help', text: `You’re ${profile.age}.` }) : null,
+        // A year saved before the check above gives no age, so it is not used.
+        profile.age ? el('div', { class: 'field-help', text: `You’re ${profile.age}.` })
+          : profile.birthYear ? el('div', { class: 'field-help', text: `${birthYearHelp()}.` }) : null,
       ),
 
       el('div', { class: 'help-line' },

@@ -34,7 +34,7 @@
 // start the tour.
 
 import { el, iconBtn, toast, refreshRoute, helpDot } from './ui.js';
-import { store, demo, auth } from './store.js';
+import { store, demo, auth, birthYearHelp, bodyWeightHelp, MAX_BODY_LB } from './store.js';
 import { buildProgram, matchingPresets } from './program-builder.js';
 import { springTransform, isSpringing } from './spring.js';
 import { motionAllowed } from './motion.js';
@@ -595,6 +595,11 @@ export function openOnboarding({ onDone } = {}) {
 
   async function aboutDone(btn) {
     if (btn.disabled) return;
+    // Both are optional, but one that would be thrown away says so instead of
+    // looking accepted (2026-12-30).
+    const kg = about.units === 'kg';
+    if (Number(about.weight) * (kg ? units.LB_PER_KG : 1) > MAX_BODY_LB) { toast(bodyWeightHelp(kg ? 'kg' : 'lbs')); return; }
+    if (about.birthYear && !ageFrom(about.birthYear)) { toast(birthYearHelp()); return; }
     btn.disabled = true;
     const saved = saveAbout();
     if (path === 'build') {
