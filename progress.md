@@ -1,7 +1,7 @@
 # Fitness Tracker — progress (handoff for Claude)
 
 ## START HERE
-_2026-12-29: 3D exercise figures (first Status block). 2026-12-01: set-loss audit live. 2026-11-10: the 5 Waiting defaults built on branch defaults-1110 (Status "Defaults built"); rules
+_2026-12-30: new-user bug fixes (first Status block). 2026-12-29: 3D exercise figures. 2026-12-01: set-loss audit live. 2026-11-10: the 5 Waiting defaults built on branch defaults-1110 (Status "Defaults built"); rules
 not yet deployed. Last full update 2026-10-17 evening. Repo-local `core.autocrlf=false` (CRLF broke
 `shell.test`). Snapshots: `docs/archive/progress-2026-10-17b.md`, `-10-17`, `-09-28`, `-09-27`, `-09-25`. Headings in chat.md are a SESSION sequence; git is the
 tie-breaker on dates. For Claude only; Tim doesn't read this.
@@ -31,6 +31,14 @@ kudos/comments, tappable "On your workouts" strip · friend profiles and the com
 now also against **50 famous lifters** (221 lifts; Seid, Eubank, Togi added 2026-09-22) · Goals · accounts (anonymous-first, Google, delete) · offline
 PWA with deploy notice · a temporary note-to-the-developer inbox (`#/notes`, take it out when the
 first users stop being new).
+
+**New-user bugs 2026-12-30 (`tests/newuser-1230` 54, each group seen failing on 3993db1):** the update bar
+compares file CONTENTS when the headers differ (`isDifferent`, sw.js: GitHub's servers date one deploy 1–6 s
+apart) · on a first-ever lift the sets not opened yet hold the app's guess, so "N sets not finished" missed
+them and "Count them" dropped them; both now read `countedEntry()`, which copies the set above as opening it
+does (`filledFromAbove`, session-draft.js: one rule for the list, the guide and the question). A lift with no
+set of yours in it, or a skipped set, is still never counted · typed reps stop at 200 (1000 with no weight
+box), body weight at 800 lbs, birth year at ages 5–120; numbers saved earlier still show.
 
 **3D exercise figures 2026-12-29 (Tim: "Start adding the Talktofit designs to the Fitness app now";
 `tests/exercise-3d`):** tapping a lift's name opens a full-screen 3D figure, Correct form | Mistakes.
@@ -111,16 +119,8 @@ plate drawing may sit under the glass footer · `deleteAccount()` first deletes 
 on every friend's workouts (`deleteOwnComments`, before the purge; an unreachable friend aborts with
 nothing else deleted). Kudos stay; comments on ex-friends can't be found (rules) and stay.
 
-**Defaults built 2026-11-10 (Tim: "Build those now"; branch defaults-1110, `tests/defaults-1110`
-44 checks, 12 seen failing on f968b5c; rules +20, 7 seen failing):** si-a sign-out clears the
-workout draft (store.js `auth.signOut`, after a successful sign-out; the Sign out sheet adds "The
-unfinished workout on this device is discarded." only when it has sets) · si-b the first-save iOS
-line and Account's guest Home Screen hint say "Secure your account first" (the ? adds "it starts
-empty: sign in there") · si-c "Did you mean …?" under the sign-up email (`suggestEmailFix`, tap to
-fix, never blocks) · 8 Record (#/start) lists benchmark workouts from other programs under
-"Benchmark workouts", sub-line prefixed with the program · fb `social/*` writes: only `graph`, keys
-`connections` (+ optional `pending`), both lists ≤2000; read/delete unchanged. **Rules NOT deployed
-— the manager deploys.** App Check still off (later, when strangers arrive).
+**Defaults built 2026-11-10 (`tests/defaults-1110`)** → `docs/archive/progress-2026-12-29.md`.
+**Rules NOT deployed — the manager deploys.** App Check still off (later, when strangers arrive).
 
 **Waiting on Tim:** none. Numbers si-a/si-b/si-c/8/fb are cited in code comments; never reuse them.
 Old table: `docs/archive/progress-2026-10-17.md`.

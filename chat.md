@@ -433,3 +433,16 @@ Asked · Decided · Built · Verified how · Open.
   Health off the import screen.
 - **Open:** a real iPhone · Tim's try at the gym decides phase 2 (dropping the Edit list) · wording and
   looks he can redirect are listed in the plan's BUILT section.
+
+## 2026-12-30 · Bugs a new-user test found (builder, branch newuser-1230)
+- **Asked:** Tim to the manager: *"proceede with your recommended picks of improvements"*; the pick was to
+  use each site like a new user and fix the clear bugs. Its "For Tim" list is untouched.
+- **Built:** five fixes, in progress.md's first Status block. The one that lost data: 1 of 3 sets finished
+  on a first-ever lift asked about "1 set" and "Count them" saved 2.
+- **Decided (builder):** "Count them" saves such a set as it would open, a copy of the set above (135 × 5),
+  not the app's guess shown on its row (135 × 10) · reps limit 200 = the import's · body weight limit
+  800 lbs = the import's.
+- **Verified how:** `tests/newuser-1230` (54; 28 fail on 3993db1); full plain suite before the push;
+  WebKit shots at 393 and laptop width.
+- **Open:** new words for Tim: "Enter a weight up to 800 lbs" (362 kg) and "Enter a birth year from 1906
+  to 2021".
