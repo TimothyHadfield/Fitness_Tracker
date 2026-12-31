@@ -61,7 +61,8 @@ export const FirebaseBackend = {
   async writeBackup() { return true; },
   async deletePhoto() { return true; },
   async readPhoto() { return null; },
-  async readGraph() { const u = who(); await wait(); return clone(T.graph[u] || null); },
+  // No signal: a friends list that does not exist is refused, unless only to show.
+  async readGraph(o) { const u = who(); await wait(); if (T.noSignal && !T.graph[u] && !(o && o.toShow)) throw Object.assign(new Error('client is offline'), { code: 'unavailable' }); return clone(T.graph[u] || null); },
   async writeGraph(g) { T.graph[who()] = clone(g); return true; },
   async publishShared(a, d) { const u = who(); T.publishes++; (T.shared[u] ||= {})[a] = clone(d); await wait(); return true; },
   async unpublishShared(a) { const u = who(); if (T.shared[u]) delete T.shared[u][a]; return true; },

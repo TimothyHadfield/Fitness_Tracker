@@ -607,17 +607,18 @@ export function createShardIO(c, uid, cache = localShardCache()) {
    * otherwise be cached against a null cursor and every later sync would ask
    * for everything anyway — slower than not caching, and harder to reason about.
    */
-  async function fullReadAndSeed(collection) {
+  async function fullReadAndSeed(collection, ask) {
     const { rows, cursor } = await readShardAll(collection);
+    if (ask.dropped) return rows;   // too late: a save may have gone in since (readInTime)
     if (!cursor) cache.clear(uid, collection);
     else cache.set(uid, collection, { rows, cursor });
     return rows;
   }
 
-  async function readShardIncremental(collection) {
+  async function readShardIncremental(collection, ask) {
     const cached = cache.get(uid, collection);
     const canQuery = c.fs.query && c.fs.where && c.fs.getCountFromServer && c.fs.Timestamp;
-    if (!cached || !canQuery) return fullReadAndSeed(collection);
+    if (!cached || !canQuery) return fullReadAndSeed(collection, ask);
 
     const changed = [];
     let serverCount = null;
@@ -640,13 +641,30 @@ export function createShardIO(c, uid, cache = localShardCache()) {
     } catch (err) {
       // Offline, a missing index, a rules change — anything at all.
       console.warn('Incremental sync unavailable; reading the whole collection.', err);
-      return fullReadAndSeed(collection);
+      return fullReadAndSeed(collection, ask);
     }
 
     const out = mergeIncremental(cached.rows, changed, serverCount, cached.cursor);
-    if (out.full) return fullReadAndSeed(collection);
-    cache.set(uid, collection, { rows: out.rows, cursor: out.cursor });
+    if (out.full) return fullReadAndSeed(collection, ask);
+    if (!ask.dropped) cache.set(uid, collection, { rows: out.rows, cursor: out.cursor });
     return out.rows;
+  }
+
+  /**
+   * The read above, or what this phone holds when the server does not answer
+   * (isLate). Both copies follow every save and delete made here: the snapshot,
+   * and this tab's own memo for an account too new or too big to have one.
+   */
+  async function readInTime(collection) {
+    const ask = { dropped: false };
+    const asked = readShardIncremental(collection, ask);
+    if (await isLate(asked)) {
+      const snap = cache.get(uid, collection);
+      const held = snap ? snap.rows
+        : memo.has(collection) ? [...memo.get(collection).values()].map((x) => JSON.parse(x)) : null;
+      if (held) { ask.dropped = true; asked.catch(() => {}); return held; }
+    }
+    return asked;
   }
 
   /** @returns true when a commit was left queued on this device (no signal). */
@@ -710,7 +728,13 @@ export function createShardIO(c, uid, cache = localShardCache()) {
 
   async function readOffered(collection) {
     try {
-      const snap = await c.fs.getDoc(markerRef(collection));
+      // Late (isLate): this phone's copy will do, but only one that HOLDS ids. "None yet"
+      // may be out of date, and believing it would bring a deleted workout back.
+      const ref = markerRef(collection);
+      const asked = c.fs.getDoc(ref);
+      const own = await isLate(asked) && c.fs.getDocFromCache
+        ? await c.fs.getDocFromCache(ref).catch(() => null) : null;
+      const snap = own && own.exists() ? own : await asked;
       const data = snap && snap.exists() ? snap.data() : null;
       return new Set(data && Array.isArray(data.ids) ? data.ids.map(String) : []);
     } catch (err) {
@@ -777,7 +801,7 @@ export function createShardIO(c, uid, cache = localShardCache()) {
       // 🆕 2026-10-16: adopt() answers null once every legacy id has been
       // offered, and then this is the ordinary incremental read.
       let rows = legacyRows.length ? await adopt(collection, legacyRows) : null;
-      if (rows === null) rows = await readShardIncremental(collection);
+      if (rows === null) rows = await readInTime(collection);
       memo.set(collection, shardSnapshot(rows));
       return rows;
     },
@@ -950,12 +974,44 @@ function shards(c) {
  * throws, so an unread list is never taken for an empty one.
  */
 export async function readDoc(c, ref) {
+  const held = async () => {
+    try { return c.fs.getDocFromCache ? await c.fs.getDocFromCache(ref) : null; } catch (_) { return null; }
+  };
+  const asked = c.fs.getDoc(ref);
   try {
-    return await c.fs.getDoc(ref);
+    return (await isLate(asked) && await held()) || await asked;   // never read here: wait for it
   } catch (err) {
-    if (!err || err.code !== 'unavailable' || !c.fs.getDocFromCache) throw err;
-    try { return await c.fs.getDocFromCache(ref); } catch (_) { throw err; }
+    const own = err && err.code === 'unavailable' && await held();
+    if (own) return own;
+    throw err;
   }
+}
+
+/* 🆕 2026-12-31 — BARS ON SCREEN, NOTHING GETTING THROUGH. A connection that is
+ * open and answers nothing is not "offline" to Firestore, so a read waited for
+ * minutes, and Save workout reads before it writes: the button sat grey for more
+ * than 25 s (seen in a real browser). A write already stops waiting after 4 s
+ * (commitOrQueue); a read now does too, and is then answered with what this
+ * phone already holds, exactly as with no signal. A phone that holds nothing
+ * keeps waiting: unread is never shown as empty. After one late answer the next
+ * reads wait a moment only, until the server answers again. */
+export const READ_WAIT_MS = 4000;
+const LATE_READ_WAIT_MS = 250, LATE_FOR_MS = 30000;
+let readWaitMs = READ_WAIT_MS;
+let lateAt = 0;
+/** Tests shorten the wait. */
+export function setReadWait(ms) { readWaitMs = ms; lateAt = 0; }
+
+/** True when `asked` has not answered in time. Its own failure is left to whoever awaits it. */
+async function isLate(asked) {
+  let timer;
+  const answered = asked.then(() => { lateAt = 0; return false; }, () => false);
+  const wait = Date.now() - lateAt < LATE_FOR_MS ? Math.min(LATE_READ_WAIT_MS, readWaitMs) : readWaitMs;
+  const late = await Promise.race([answered,
+    new Promise((resolve) => { timer = setTimeout(() => resolve(true), wait); })]);
+  clearTimeout(timer);
+  if (late) lateAt = Date.now();
+  return late;
 }
 
 /** Collections written as a plain replace rather than a merge. */
@@ -1301,10 +1357,13 @@ export const FirebaseBackend = {
   currentUid() { return user ? user.uid : null; },
 
   // Owner-private: who I am connected to and what each of them may see.
-  async readGraph() {
+  // `toShow`: with no signal, "no friends yet" is an answer (readDoc). A change
+  // to the list never asks this way: it would be made on an old copy.
+  async readGraph({ toShow = false } = {}) {
     const c = await init();
     if (!user) throw new Error('Not signed in.');
-    const snap = await c.fs.getDoc(c.fs.doc(c.db, 'users', user.uid, 'social', 'graph'));
+    const ref = c.fs.doc(c.db, 'users', user.uid, 'social', 'graph');
+    const snap = await (toShow ? readDoc(c, ref) : c.fs.getDoc(ref));
     return snap.exists() ? snap.data() : null;
   },
 

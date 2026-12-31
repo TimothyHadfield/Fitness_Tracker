@@ -70,5 +70,66 @@ const attempt = async (p) => { try { return { rows: await p }; } catch (err) { r
   ok(body.length > 50 && /readDoc\(c, docRef\(c, collection\)\)/.test(body) && !/fs\.getDoc\(/.test(body),
     'the old whole-list sessions document is read the same way (source)');
 }
+/* ---------- a connection that answers nothing (bars on screen, nothing gets through) ---------- */
+const within = (p, ms = 1500) => Promise.race([attempt(p), new Promise((r) => setTimeout(() => r({ stuck: true }), ms))]);
+if (fb.setReadWait) fb.setReadWait(60);
+{
+  const { c, wrote } = phone({ [at('benchmarks')]: null, [at('workouts')]: [{ id: 'w1' }] });
+  c.fs.getDoc = () => new Promise(() => {});
+  const io = fb.createListIO(c, 'ann');
+  const r = await within(io.read('workouts')), e = await within(io.read('benchmarks'));
+  ok(r.rows && r.rows.length === 1 && e.rows && e.rows.length === 0,
+    `a server that does not answer: lists come from the phone (${r.stuck || e.stuck ? 'still waiting' : 'ok'})`);
+  if (r.rows) await io.write('workouts', [{ id: 'w1' }, { id: 'w2' }], { deletes: [] });
+  ok(wrote.length === 1 && JSON.stringify(wrote[0].data.rows) === '{"add":[{"id":"w2"}]}', 'and a save sends only its own row');
+  const never = await within(io.read('goals'), 700);
+  ok(never.stuck, '🛑 a list never read here keeps waiting: it is not shown as empty');
+}
+{
+  if (fb.setReadWait) fb.setReadWait(60);
+  const { c } = phone({});
+  c.fs.getDocFromCache = async () => ({ exists: () => true, data: () => ({ rows: [{ id: 'old' }] }) });
+  c.fs.getDoc = () => new Promise((r) => setTimeout(() => r({ exists: () => true, data: () => ({ rows: [{ id: 'new' }] }) }), 20));
+  const r = await within(fb.createListIO(c, 'ann').read('workouts'));
+  ok(r.rows && r.rows[0].id === 'new', 'a slow answer inside the wait is still the one used');
+}
+/** One account's sessions on a stand-in server that can stop answering. */
+function sessionsPhone(rows) {
+  const net = { up: true, held: [] };
+  const answer = (v) => (net.up ? Promise.resolve(v()) : new Promise((r) => net.held.push(() => r(v()))));
+  const docs = new Map(rows.map((r, i) => [r.id, { row: r, updatedAt: { seconds: 100 + i, nanoseconds: 0 } }]));
+  const box = new Map();
+  const cache = fb.localShardCache({ getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) });
+  const list = (after) => { const out = [...docs].filter(([, d]) => !after || d.updatedAt.seconds > after); return { forEach: (f) => out.forEach(([id, d]) => f({ id, data: () => d })) }; };
+  const fs = {
+    collection: () => 'sessions', doc: (_c, id) => id, Timestamp: class { constructor(s) { this.seconds = s; } },
+    query: (_c, w) => w, where: (_f, _o, ts) => ({ after: ts.seconds }), serverTimestamp: () => ({ seconds: 500, nanoseconds: 0 }),
+    getDocs: (q) => answer(() => list(q && q.after)), getCountFromServer: () => answer(() => ({ data: () => ({ count: docs.size }) })),
+    writeBatch: () => { const ops = []; return { set: (id, d) => ops.push([id, d]), delete: (id) => ops.push([id]), commit: async () => ops.forEach(([id, d]) => (d ? docs.set(id, d) : docs.delete(id))) }; },
+  };
+  return { io: fb.createShardIO({ fs, db: {} }, 'ann', cache), net, cache, docs };
+}
+for (const [who, before] of [['with a history', [{ id: 's1' }, { id: 's2' }]], ['with no workouts yet', []]]) {
+  if (fb.setReadWait) fb.setReadWait(60);
+  const { io, net, docs, cache } = sessionsPhone(before);
+  await io.read('sessions', []);
+  net.up = false;
+  const r = await within(io.read('sessions', []));
+  ok(r.rows && r.rows.length === before.length, `an account ${who}: workouts read from the phone when nothing answers (${r.stuck ? 'still waiting' : 'ok'})`);
+  if (r.rows) await io.write('sessions', [...r.rows, { id: 's9' }], { deletes: [] });
+  const again = await within(io.read('sessions', []));
+  ok(docs.has('s9') && again.rows && again.rows.some((x) => x.id === 's9'), 'a workout saved then is there on the next read');
+  // The first question is answered at last, from before the save.
+  const kept = cache.get('ann', 'sessions');
+  docs.delete('s9'); net.up = true; net.held.splice(0).forEach((f) => f()); await new Promise((r2) => setTimeout(r2, 30));
+  ok(again.rows && JSON.stringify(cache.get('ann', 'sessions')) === JSON.stringify(kept), 'and an answer from before it, arriving late, does not take it out again');
+}
+{
+  if (fb.setReadWait) fb.setReadWait(60);
+  const { io, net } = sessionsPhone([{ id: 's1' }]);
+  net.up = false;
+  const r = await within(io.read('sessions', []), 700);
+  ok(r.stuck, '🛑 workouts never read on this phone keep waiting: no empty history');
+}
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed');
 process.exit(fails ? 1 : 0);

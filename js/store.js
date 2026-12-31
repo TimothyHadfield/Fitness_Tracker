@@ -3781,7 +3781,7 @@ async function socialCached(key, read) {
 /** The graph as the screens read it — cached, and handed out as a copy. */
 async function readGraphCached(impl) {
   const graph = await socialCached('graph',
-    async () => normalizeSocialGraph(await impl.readGraph()));
+    async () => normalizeSocialGraph(await impl.readGraph({ toShow: true })));
   // A copy, for the reason readCached() hands out a copy: callers filter and
   // sort these rows, and the cached object is now long-lived. ⚠️ `pending` is
   // copied too — processAcceptedRequests() filters it, and filtering the cached
