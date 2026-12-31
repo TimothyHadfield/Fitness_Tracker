@@ -2500,6 +2500,53 @@ function firstSentence(text) {
   return first;
 }
 
+/* 🆕 2026-12-31: FILTER THE LIST by days a week, level and equipment. Options
+ * come from the programs themselves, so a new one brings its own. Two lit in one
+ * row mean either; rows add up. A program for "Any" level fits every level.
+ * What is lit stays while the app is open, so a look at a program and back
+ * lands on the same list. */
+const exploreLit = { days: new Set(), level: new Set(), gear: new Set() };
+const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
+const GEAR = ['No equipment', 'Dumbbells', 'Full gym'];
+
+function exploreFilter(presets, equipOf, rows) {
+  const facts = presets.map((p) => ({ days: p.daysPerWeek, level: p.level, gear: equipOf(p) }));
+  const has = (kind) => new Set(facts.map((f) => f[kind]).filter(Boolean));
+  const [days, levels, gear] = [has('days'), has('level'), has('gear')];
+  const options = [
+    ...[...days].sort((a, b) => a - b).map((n) => ['days', n, plural(n, 'day')]),
+    ...LEVELS.filter((l) => levels.has(l)).map((l) => ['level', l, l]),
+    ...GEAR.filter((g) => gear.has(g)).map((g) => ['gear', g, g]),
+  ];
+  const fits = (f) => Object.entries(exploreLit).every(([kind, lit]) => !lit.size || lit.has(f[kind])
+    || (kind === 'level' && f.level === 'Any'));
+  const chips = options.map(([kind, value, text]) => ({
+    kind, value,
+    node: el('button', { type: 'button', class: 'chip', text, onClick: () => {
+      const lit = exploreLit[kind];
+      if (lit.has(value)) lit.delete(value); else lit.add(value);
+      paint();
+    } }),
+  }));
+  const none = el('div', { class: 'explore-none', role: 'status' }, emptyState('No program fits all of these', '',
+    el('button', { type: 'button', class: 'btn small', text: 'Clear', onClick: () => {
+      for (const lit of Object.values(exploreLit)) lit.clear();
+      paint();
+    } })));
+  function paint() {
+    for (const c of chips) c.node.setAttribute('aria-pressed', exploreLit[c.kind].has(c.value) ? 'true' : 'false');
+    rows.forEach((r, i) => { r.hidden = !fits(facts[i]); });
+    none.hidden = rows.some((r) => !r.hidden);
+  }
+  paint();
+  const row = (kind, label) => el('div', { class: 'chips tight', role: 'group', 'aria-label': label },
+    chips.filter((c) => c.kind === kind).map((c) => c.node));
+  return {
+    bar: el('div', { class: 'explore-filter' }, row('days', 'Days a week'), row('level', 'Level'), row('gear', 'Equipment')),
+    none,
+  };
+}
+
 export async function ExploreView() {
   const [presetMod, added] = await Promise.all([
     import('./preset-systems.js'), store.addedPresetIds(),
@@ -2517,6 +2564,30 @@ export async function ExploreView() {
       }
     : () => null;
   const ratings = await rateAllPresets(PRESET_SYSTEMS);
+  const rows = PRESET_SYSTEMS.map((p) =>
+    el('button', { class: 'row row-rated', onClick: () => go('#/explore/' + p.id) },
+      el('div', { class: 'row-main' },
+        el('div', { class: 'row-title wrap' },
+          p.name,
+          added.has(p.id) ? el('span', { class: 'tag', text: 'Added' }) : null,
+        ),
+        // Whose it is, before anything else — but "follows X's method" and
+        // "by X" are different claims and the list has to keep them apart.
+        // ⚠️ Days and minutes used to be repeated here. They moved INTO the
+        // badge on 2026-08-19, and repeating them in both places would be
+        // noise taking width off the summary — which is the line that
+        // actually tells you what the programme is.
+        el('div', { class: 'row-sub wrap', text:
+          [(p.author && p.author !== 'Fitness Tracker' ? p.author
+            : p.basedOn ? `Follows ${p.basedOn.person}` : null),
+           p.level, equipOf(p)].filter(Boolean).join(' · ') }),
+        // The first sentence only (W-6); the whole summary is one tap in.
+        el('div', { class: 'row-sub wrap', text: firstSentence(p.summary) }),
+      ),
+      ratingBadge(ratings.get(p.id)),
+      chevron(),
+    ));
+  const filter = exploreFilter(PRESET_SYSTEMS, equipOf, rows);
 
   return screenShell({
     title: 'Ready-made programs',
@@ -2556,29 +2627,9 @@ export async function ExploreView() {
           + 'The percentages assume you train close to failure, and more days is not itself '
           + 'better for growth.',
           { label: 'What the scores mean', title: 'Scores' })),
-      el('div', { class: 'list' }, PRESET_SYSTEMS.map((p) =>
-        el('button', { class: 'row row-rated', onClick: () => go('#/explore/' + p.id) },
-          el('div', { class: 'row-main' },
-            el('div', { class: 'row-title wrap' },
-              p.name,
-              added.has(p.id) ? el('span', { class: 'tag', text: 'Added' }) : null,
-            ),
-            // Whose it is, before anything else — but "follows X's method" and
-            // "by X" are different claims and the list has to keep them apart.
-            // ⚠️ Days and minutes used to be repeated here. They moved INTO the
-            // badge on 2026-08-19, and repeating them in both places would be
-            // noise taking width off the summary — which is the line that
-            // actually tells you what the programme is.
-            el('div', { class: 'row-sub wrap', text:
-              [(p.author && p.author !== 'Fitness Tracker' ? p.author
-                : p.basedOn ? `Follows ${p.basedOn.person}` : null),
-               p.level, equipOf(p)].filter(Boolean).join(' · ') }),
-            // The first sentence only (W-6); the whole summary is one tap in.
-            el('div', { class: 'row-sub wrap', text: firstSentence(p.summary) }),
-          ),
-          ratingBadge(ratings.get(p.id)),
-          chevron(),
-        ))),
+      filter.bar,
+      el('div', { class: 'list' }, rows),
+      filter.none,
       // ⚠️ These two go under the list, not only in a tooltip. A `title` is
       // invisible on a phone, and this is where a stranger is comparing nine
       // strength percentages against each other — the exact moment the number's

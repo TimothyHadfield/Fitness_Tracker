@@ -39,6 +39,8 @@ first users stop being new).
 - **"New best" as a set is finished:** `bestsOf(entry)` asks `personalBests()` about the finished sets and marks
   the ones holding a record, so it matches the page after saving. Worked out each time, never in the draft;
   Edit takes it back. "You" only: the app keeps no bests for others. `toast(…, { through: true })` lets taps by.
+- **Ready-made programs filter** (`tests/explore-filter`): days, level, equipment (`presetEquipment`), options from
+  the presets themselves. Two in a row = either, rows add up, "Any" level fits all; lit until the app closes.
 
 **The site is published WITHOUT code comments since 2026-12-31.** Every push to main runs
 `.github/workflows/publish.yml` → `tools/build-site.mjs`: the tracked files, comments removed from js/, css/

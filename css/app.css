@@ -2850,6 +2850,11 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
 .chips.tight { gap: 4px; flex: none; }
 .chips.tight .chip { padding: 6px 10px; font-size: var(--fs-md); }
 
+/* 2026-12-31: Ready-made programs. One row of chips per question on a phone, all
+   on one line where there is width for it. */
+.explore-filter { flex: none; display: flex; flex-wrap: wrap; gap: 10px 22px; padding-block: 6px 10px; }
+.row-rated[hidden], .explore-none[hidden] { display: none; }
+
 .graph-host { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 
 /* Where every lift stands, shown when a chart has no line to draw. Hairline
