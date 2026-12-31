@@ -290,11 +290,30 @@ for (const view of ['list', 'guide']) {
       if (view === 'guide') app.querySelector('.guide-next').click(); else finishBtn(0).click();
       await new Promise((r) => setTimeout(r, 25));
       const t = document.querySelector('.toast');
-      ok(t && t.classList.contains('toast-over') && t.style.left === '58px' && t.style.maxWidth === '200px' && t.style.bottom === 'auto',
+      ok(t && t.classList.contains('toast-over') && t.style.left === '50px' && t.style.maxWidth === '208px' && t.style.bottom === 'auto',
         `note. ${view}: where it lies (${t && t.getAttribute('style')})`);
     } finally { window.HTMLElement.prototype.getBoundingClientRect = real; }
   });
 }
+await group('tap', async () => {
+  // The list: nothing-to-tap just below "Last time" is its own; anything else is not.
+  await open([BENCH, OHP]);
+  const real = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return this.classList.contains('last-time') ? { top: 100, bottom: 119, left: 14, right: 200, width: 186, height: 19 } : real.call(this);
+  };
+  const hit = (sel, y) => {
+    app.querySelector(sel).dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX: 60, clientY: y }));
+    const n = sheets().length;
+    document.querySelectorAll('.sheet-backdrop, .sheet').forEach((s) => s.remove());
+    return n;
+  };
+  try {
+    ok(hit('.pane-scroll .sets-head', 137) === 1 && draft().entries[0].editing !== false, 'tap. 18 px below the line opens it, and the open set stays open');
+    ok(hit('.pane-scroll .set-list', 137) === 0, 'tap. a set at the same place keeps its own tap');
+    ok(hit('.pane-scroll .sets-head', 145) === 0, 'tap. further down it is not for it');
+  } finally { window.HTMLElement.prototype.getBoundingClientRect = real; }
+});
 await group('cut', async () => {
   // A stray "…" after "Last time": the room its tap area takes under the line
   // counted as a line that did not fit (393 px, 2026-12-31).

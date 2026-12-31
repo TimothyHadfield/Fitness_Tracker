@@ -481,3 +481,7 @@ Asked · Decided · Built · Verified how · Open.
   keeps no bests for anybody else.
 - **Verified how:** `tests/lookback`, seen failing on 50d66da; `ONLY=best` in `tools/e2e/` (whole workouts, one
   and two people, no signal).
+- **Then (branch lookback2), from the manager's look at the screenshots:** the note moved off the next numbers,
+  over the workout's name · a stray "…" gone (the tap area counted as a line cut off, `fitNote`) · 44px to tap ·
+  "Full gym" shows every program, "Dumbbells" the no-equipment ones too. The sheet looked see-through only
+  because headless WebKit paints no blur; every sheet does there.

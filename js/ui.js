@@ -897,12 +897,13 @@ export function toast(message, opts = {}) {
   const at = over && over.isConnected ? over.getBoundingClientRect() : null;
   if (at && at.width) {
     t.classList.add('toast-over');
-    // At least as wide as the words it covers, so none of them stick out.
+    // A little wider than the words it covers, so none of them stick out.
+    const EDGE = 8;
     const words = document.createRange();
     words.selectNodeContents(over);
-    const covered = words.getBoundingClientRect ? Math.min(words.getBoundingClientRect().width, at.width) : 0;
+    const covered = words.getBoundingClientRect ? Math.min(words.getBoundingClientRect().width + EDGE, at.width) : 0;
     Object.assign(t.style, {
-      left: `${at.left}px`, right: 'auto', bottom: 'auto', maxWidth: `${at.width}px`, minWidth: `${covered}px`,
+      left: `${at.left - EDGE}px`, right: 'auto', bottom: 'auto', maxWidth: `${at.width + EDGE}px`, minWidth: `${covered + EDGE}px`,
     });
     if (short && t.scrollWidth > t.clientWidth) t.textContent = short;
     t.style.top = `${at.top + (at.height - t.offsetHeight) / 2}px`;

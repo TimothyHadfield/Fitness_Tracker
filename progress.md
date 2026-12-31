@@ -33,14 +33,13 @@ first users stop being new).
 
 **Three small additions 2026-12-31 (Tim: "should be the best of every app"; `tests/lookback`):**
 - **"Last time" is a button** (list and Auto-guide): a sheet with the best set, then the last five sessions
-  from any workout. `js/lookback.js` is pure; the best is `bestLifts()`'s. Reads `ownRowsFor(person on screen)`,
-  the rows the captions already hold, so no signal is needed; if they never come it shows the one line the
-  workout has. Everybody's sheet is theirs alone.
+  from any workout, for the person on screen. `js/lookback.js` is pure; the best is `bestLifts()`'s. Reads the
+  rows the captions hold, so no signal is needed. 44px to tap; in the list a button or set below it wins.
 - **"New best" as a set is finished:** `bestsOf(entry)` asks `personalBests()` about the finished sets and marks
   the ones holding a record, so it matches the page after saving. Worked out each time, never in the draft;
-  Edit takes it back. "You" only: the app keeps no bests for others. `toast(…, { through: true })` lets taps by.
+  Edit takes it back. "You" only: the app keeps no bests for others. The note lies over the workout's name (`toast` `over`).
 - **Ready-made programs filter** (`tests/explore-filter`): days, level, equipment (`presetEquipment`), options from
-  the presets themselves. Two in a row = either, rows add up, "Any" level fits all; lit until the app closes.
+  the presets themselves. Two in a row = either, rows add up, "Any" level fits all, more gear fits less.
 
 **The site is published WITHOUT code comments since 2026-12-31.** Every push to main runs
 `.github/workflows/publish.yml` → `tools/build-site.mjs`: the tracked files, comments removed from js/, css/

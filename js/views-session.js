@@ -3966,6 +3966,12 @@ export async function SessionView(workoutId) {
     const t = e.target;
     if (!t || typeof t.closest !== 'function') return;
     if (t.closest('.set-list, button, a, input, select, textarea, label')) return;
+    // "Last time" is a thin line: a tap on nothing just below it is meant for
+    // it, 44px in all. A button or a set there keeps its own tap (2026-12-31).
+    const last = pane.querySelector('.last-time');
+    const r = last && last.getBoundingClientRect();
+    if (r && r.height && e.clientY >= r.top - 5 && e.clientY <= r.top + 39
+      && e.clientX >= r.left - 8 && e.clientX <= r.right + 8) { last.click(); return; }
     const step = currentStep();
     const entry = step ? state.entries[step.entryIndex] : null;
     if (!entry || entry.editing === false) return;

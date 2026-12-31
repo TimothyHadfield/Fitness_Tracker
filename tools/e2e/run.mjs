@@ -268,7 +268,7 @@ const scenarios = {
     t = await peek('two-last-time');
     ok(/You · /.test(t) && /107\.5 lbs × 5/.test(t), 'no signal: mine opens, with the workout just saved in it', t);
     await doSet(p, 112.5, 5);
-    ok(/^You: new best · 112\.5 lbs × 5$/.test(await said()) && await marks() === '', 'my best is said, on a screen that is already Sam’s', [await said(), await marks()]); await shot(p, 'two-new-best');
+    ok(/^You: new best( · 112\.5 lbs × 5)?$/.test(  /* the set is left out where the title is too narrow */await said()) && await marks() === '', 'my best is said, on a screen that is already Sam’s', [await said(), await marks()]); await shot(p, 'two-new-best');
     await sleep(3200);      // that note leaves by itself
     await doSet(p, 80, 5);
     ok(await marks() === '1' && !/best/i.test(await said()), 'back on mine it is marked; none is claimed for Sam', [await marks(), await said()]); await shot(p, 'two-mine');

@@ -1771,8 +1771,10 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
   font: inherit; color: inherit; text-align: left;
 }
 /* 44px to tap, most of it below the line: the exercise's name, a button too, is
-   right above. */
+   right above. In the list it stays inside its strip, since buttons and sets pass
+   under that; the empty space below is given to it in views-session.js. */
 .last-time::after { content: ''; position: absolute; inset: -5px -8px auto; height: 44px; }
+.pane-scroll > .prefill-note .last-time::after { height: auto; bottom: -4px; }
 .prefill-note .last-time > svg:last-child { color: var(--ink-faint); margin-left: -3px; }
 .last-time:active { opacity: .7; }
 .lookback-sub { margin-left: 8px; font-size: var(--fs-md); font-weight: var(--fw-reg); color: var(--ink-faint); }
@@ -2033,7 +2035,7 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
 .toast-through { pointer-events: none; }
 /* Laid over the workout's name, one line tall (js/ui.js sets the place). */
 .toast.toast-over, .toast-x.toast-over-x {
-  margin: 0; padding: 4px 10px; font-size: var(--fs-md); line-height: 17px;
+  margin: 0; padding: 7px 10px; font-size: var(--fs-md); line-height: 17px;
   white-space: nowrap; overflow: hidden;
 }
 
