@@ -926,6 +926,25 @@ function shards(c) {
  *   - a row without an id — nothing to key a merge on (never happens today).
  * ------------------------------------------------------------------ */
 
+/**
+ * One document, with or without signal. `getDoc` with no signal refuses a
+ * document that DOES NOT EXIST, even when the server has said so before
+ * ("client is offline"), and every account is missing some: one made since
+ * 2026-08-28 has no old whole-list `sessions`, and nobody has a list they never
+ * used. So those people could not save a workout or open one with no signal
+ * (found in a real browser, 2026-12-31). The SDK's own copy knows the
+ * difference: "the server said there is none" answers, and "never asked" still
+ * throws, so an unread list is never taken for an empty one.
+ */
+export async function readDoc(c, ref) {
+  try {
+    return await c.fs.getDoc(ref);
+  } catch (err) {
+    if (!err || err.code !== 'unavailable' || !c.fs.getDocFromCache) throw err;
+    try { return await c.fs.getDocFromCache(ref); } catch (_) { throw err; }
+  }
+}
+
 /** Collections written as a plain replace rather than a merge. */
 export const REPLACE_COLLECTIONS = ['settings'];
 
@@ -939,7 +958,7 @@ export function createListIO(c, uid) {
   const ref = (name) => c.fs.doc(c.db, 'users', uid, 'collections', name);
 
   async function readRaw(collection) {
-    const snap = await c.fs.getDoc(ref(collection));
+    const snap = await readDoc(c, ref(collection));
     const data = snap.exists() ? snap.data() : null;
     return data && Array.isArray(data.rows) ? data.rows : [];
   }
@@ -1225,7 +1244,7 @@ export const FirebaseBackend = {
     // Whole-list collections go through createListIO(), which remembers what
     // was read so the next write can send only the change (R-14).
     if (!SHARDED_COLLECTIONS.includes(collection)) return lists(c).read(collection);
-    const snap = await c.fs.getDoc(docRef(c, collection));
+    const snap = await readDoc(c, docRef(c, collection));
     const data = snap.exists() ? snap.data() : null;
     const legacy = data && Array.isArray(data.rows) ? data.rows : [];
 

@@ -241,6 +241,25 @@ if (!OLD) {
   ok(ids(truth) === 'sA,sB,sC,sD,sOff', `sessions: offline log lands on reconnect, merged (got ${ids(truth)})`);
 }
 
+/* ---------- 11. no signal, and a list that was never made (2026-12-31) ----------
+ * The real SDK refuses a missing document offline; readDoc() asks its cache. The
+ * cache here keeps what it has seen, as the phone's does (Node's drops it at once). */
+if (!OLD) {
+  const uid = 'u-none-' + (++n);
+  const db = env.authenticatedContext(uid).firestore({
+    localCache: fs.memoryLocalCache({ garbageCollector: fs.memoryLruGarbageCollector() }),
+  });
+  const list = fb.createListIO({ fs, db }, uid);
+  ok((await list.read('benchmarks')).length === 0, 'benchmarks: never made, read with signal');
+  await fs.disableNetwork(db);
+  const plain = await fs.getDoc(fs.doc(db, 'users', uid, 'collections', 'benchmarks')).then(() => 'answered', (e) => e.code);
+  ok(plain === 'unavailable', `(guard) the SDK alone still refuses it with no signal (${plain})`);
+  const got = await list.read('benchmarks').then((r) => r.length, (e) => e.code);
+  ok(got === 0, `benchmarks: reads as empty with no signal (${got})`);
+  const never = await list.read('goals').then((r) => r.length, (e) => e.code);
+  ok(never === 'unavailable', `goals: never asked about, so still refused (${never})`);
+}
+
 await env.cleanup();
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
