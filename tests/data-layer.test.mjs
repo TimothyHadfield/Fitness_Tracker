@@ -2236,7 +2236,7 @@ ok(fb.mergeRows(once, localRows).length === once.length, 'uploading twice is a n
        && storeSrc.includes("snapshotBeforeWipe('pre-restore')"),
        '⚠️ and BOTH wholesale wipers snapshot to the cloud before touching anything');
     const clearIdx = storeSrc.indexOf("snapshotBeforeWipe('pre-clear')");
-    const wipeIdx = storeSrc.indexOf("backend.write(c, [], { wholesale: true })");
+    const wipeIdx = storeSrc.indexOf("backend.write(c, [], { wholesale: true");
     ok(clearIdx > 0 && wipeIdx > 0 && clearIdx < wipeIdx,
        'in that order — the snapshot happens before the first collection is cleared');
   }
