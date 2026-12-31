@@ -53,7 +53,7 @@ globalThis.localStorage = makeStorage();
 globalThis.sessionStorage = makeStorage();
 
 const BASE = process.env.JS_BASE
-  || 'file:///C:/Users/timha/OneDrive/Desktop/my-website/Code%20Projects/Fitness_Tracker/js/';
+  || new URL('../js/', import.meta.url).href;   // was the main checkout's path: a worktree tested the wrong copy
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); c ? pass++ : fail++; };

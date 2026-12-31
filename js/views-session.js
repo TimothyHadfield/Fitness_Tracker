@@ -13,7 +13,7 @@ import {
 } from './ui.js';
 import { alternativesFor } from './exercise-families.js';
 import {
-  saveDraft, loadDraft, clearDraft, liveDraft, staleDraft,
+  saveDraft as writeDraft, draftMoved, loadDraft, clearDraft, liveDraft, staleDraft,
   isUnopened, ownerSitsOut, savedSets, savedPeople, savedSetCount, filledFromAbove,
   unfinishedPeople, unansweredPeople, answerUnfinished,
   hasNumbers, setIsRecorded, workedSets, workedIn, doneWords, allEntries, activeSeconds, nextPersonTurn,
@@ -687,6 +687,28 @@ export async function SessionView(workoutId) {
   // Save workout was tapped and has not landed or failed yet.
   let saving = false;
   let ownHash = location.hash;
+  /* 🆕 2026-12-31: THIS SCREEN HAS FALLEN BEHIND. The same workout was carried
+   * on, saved or thrown away in another tab, so `saveDraft` refused what is on
+   * this one (session-draft.js). Draw it again from the draft on the phone, or
+   * go Home when there is none. Only while this runner is what is on screen: a
+   * slow answer to one that was left has nothing to redraw. */
+  let runnerScreen = null;
+  let over = false;       // saved, discarded, or already being drawn again
+  function catchUp(always) {
+    const why = !over && !saving && draftMoved(state);
+    if (!why || !(always || (runnerScreen && runnerScreen.isConnected))) return;
+    over = true;
+    if (why === 'gone') { toast('This workout was saved or discarded in another tab.'); go('#/home'); return; }
+    refreshRoute();
+  }
+  function saveDraft(s) {
+    const wrote = writeDraft(s);
+    // After the tap that caused it has finished with the screen.
+    if (!wrote && draftMoved(s)) setTimeout(catchUp, 0);
+    return wrote;
+  }
+  // Coming back to a tab that fell behind, before anything on it is tapped.
+  const onLook = () => { if (!document.hidden) catchUp(); };
   // 🆕 S-08a: the gym names already typed on past sessions, for the save
   // screen's suggestions. Read once, in the background; none is fine.
   let gymNames = [];
@@ -5005,7 +5027,8 @@ export async function SessionView(workoutId) {
     for (const g of guests) {
       if (!state.saveIds['g:' + g.name]) state.saveIds['g:' + g.name] = uid('g');
     }
-    saveDraft(state);
+    // Behind another tab: saving this copy would drop the sets finished there.
+    if (!writeDraft(state) && draftMoved(state)) { saving = false; catchUp(true); return; }
 
     /* 🆕 THE END OF THE WORKOUT IS WORKED OUT, NOT READ OFF THE WALL CLOCK —
      * 2026-09-23. startedAt + the running time (pauses off), or + the minutes
@@ -5151,7 +5174,12 @@ export async function SessionView(workoutId) {
     // workout's, and the finish screen never lands on top of another screen.
     const left = location.hash !== ownHash;
     const held2 = loadDraft();
-    if (!held2 || held2.startedAt === state.startedAt) clearDraft();
+    // 🆕 2026-12-31: nor when more sets were finished in it, in another tab, while
+    // this was saving. It stays open; saving it again updates the same workout
+    // (the ids are on the draft).
+    const more = held2 && draftMoved(state) === 'newer' && workedSets(held2) > workedSets(state);
+    over = true;
+    if (!more && (!held2 || held2.startedAt === state.startedAt)) clearDraft();
     if (left) { toast(`${state.workoutName || 'Workout'} saved`); refreshRoute(); return; }
     showFinished(cleaned, guests, prs);
     // 🆕 2026-10-17: no signal after the app had connected — the save waited
@@ -6151,8 +6179,10 @@ export async function SessionView(workoutId) {
     keepAwake(false);
     stopStorageWatch();
     window.removeEventListener('hashchange', onLeave);
+    document.removeEventListener('visibilitychange', onLook);
   };
   window.addEventListener('hashchange', onLeave);
+  document.addEventListener('visibilitychange', onLook);
 
   const screen = el('div', { class: 'screen no-nav' },
     el('header', { class: 'topbar' },
@@ -6184,6 +6214,8 @@ export async function SessionView(workoutId) {
     restEnabled ? restBar : null,
     footer,
   );
+
+  runnerScreen = screen;
 
   // While guiding, the rest bar sits above Back / Next (2026-09-27 review).
   if (restEnabled) guide.placeRest(restBar);

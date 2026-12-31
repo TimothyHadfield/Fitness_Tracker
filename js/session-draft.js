@@ -94,15 +94,56 @@ function writeDraft(raw) {
   try { draftStore().setItem(DRAFT_KEY, raw); return true; } catch (_) { return false; }
 }
 
-/** Write the draft. True when it is on disk. */
+/* 🆕 2026-12-31: AN OLD COPY NEVER WRITES OVER A NEWER ONE.
+ *
+ * There is one draft and every open runner writes it. The same workout open in
+ * two tabs: a tap in the first deleted the set finished in the second. And an
+ * answer that came back after Discard wrote the whole workout back.
+ *
+ * So the draft on disk carries a count (`rev`) that goes up on each write, and
+ * `seen` remembers the count each copy in memory last read or wrote. A copy
+ * that has fallen behind is refused; `draftMoved()` says why, and the runner
+ * draws itself again from the disk.
+ *
+ * ⚠️ REFUSING LOSES A TAP, SO IT NEEDS PROOF. A copy never read from the disk is
+ * a new workout and always writes. No count (written before this existed) reads
+ * as 0. A draft that is simply missing is written again — the browser may have
+ * dropped it — unless `clearDraft()` left this workout's start time behind. */
+const seen = new WeakMap();
+const CLEARED_KEY = 'ftrack:v1:draftCleared';
+const readCleared = () => {
+  try { const v = JSON.parse(draftStore().getItem(CLEARED_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+};
+let clearedHere = [];        // the same, for when the phone has no room to note it
+let lastTried = null;        // the start time of the last draft that did not fit
+const revOf = (d) => Number(d && d.rev) || 0;
+
+/** Why this copy may not be written: 'gone', 'other', 'newer' — or null, it may. */
+export function draftMoved(d) {
+  if (!d || typeof d !== 'object' || !seen.has(d)) return null;
+  const held = readDraft();
+  if (!held) return d.startedAt && [...clearedHere, ...readCleared()].includes(d.startedAt) ? 'gone' : null;
+  if ((held.startedAt || '') !== (d.startedAt || '')) return 'other';
+  return revOf(held) > seen.get(d) ? 'newer' : null;
+}
+
+/** Write the draft. True when it is on disk; false when it did not fit, or when
+ *  this copy is behind (`draftMoved()`). */
 export function saveDraft(d) {
+  if (draftMoved(d)) return false;
   let raw;
+  const isDraft = Boolean(d && typeof d === 'object');
+  const at = Math.max(revOf(readDraft()), (isDraft && seen.get(d)) || 0);
   // `lastAt`: when this workout was last worked on (see `staleDraft()`).
-  try { raw = JSON.stringify(d && typeof d === 'object' ? { ...d, lastAt: Date.now() } : d); } catch (_) { return false; }
-  if (writeDraft(raw)) { setFull(false); loadClearer(); return true; }
+  try { raw = JSON.stringify(isDraft ? { ...d, lastAt: Date.now(), rev: at + 1 } : d); } catch (_) { return false; }
+  // Counted as read even when it does not fit, so Discard is still final for it.
+  if (isDraft) seen.set(d, at);
+  const written = () => { if (isDraft) seen.set(d, at + 1); pendingRaw = null; setFull(false); return true; };
+  if (writeDraft(raw)) { written(); loadClearer(); return true; }
+  lastTried = (d && d.startedAt) || null;
   if (clearCaches) {
     try { clearCaches(); } catch (_) { /* nothing to clear */ }
-    if (writeDraft(raw)) { setFull(false); return true; }
+    if (writeDraft(raw)) return written();
     setFull(true);
     return false;
   }
@@ -113,14 +154,14 @@ export function saveDraft(d) {
   // draft) won, set the flag false, and the newer ones then did nothing — so
   // the disk kept v1 of three. Only the latest failed draft is remembered.
   const first = pendingRaw === null;
-  pendingRaw = raw;
+  pendingRaw = { raw, d, written };
   if (first) {
     loadClearer().then(() => {
       const newest = pendingRaw;
       pendingRaw = null;
-      if (newest === null || !storageFull || !clearCaches) return;
+      if (newest === null || !storageFull || !clearCaches || draftMoved(newest.d)) return;
       try { clearCaches(); } catch (_) { /* nothing to clear */ }
-      if (writeDraft(newest)) setFull(false);
+      if (writeDraft(newest.raw)) newest.written();
     });
   }
   return false;
@@ -128,16 +169,30 @@ export function saveDraft(d) {
 /* The newest draft a save could not write while the clearer was loading. */
 let pendingRaw = null;
 
-export function loadDraft() {
+function readDraft() {
   try { const r = draftStore().getItem(DRAFT_KEY); return r ? JSON.parse(r) : null; } catch (_) { return null; }
 }
 
+export function loadDraft() {
+  const d = readDraft();
+  if (d && typeof d === 'object') seen.set(d, revOf(d));
+  return d;
+}
+
 export function clearDraft() {
+  // Which workout this was, so a late save cannot bring it back (`draftMoved()`).
+  // The last few, because a slow answer can outlive the next workout as well.
+  const held = readDraft();
+  const gone = [held && held.startedAt, storageFull ? lastTried : null].filter(Boolean);
+  pendingRaw = null;
   // ⚠️ Cleared from BOTH. A draft written before the demo fix is sitting in real
   // localStorage on somebody's phone right now, and the demo is the one place
   // that can no longer see it to tidy it up.
   try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
   try { localStorage.removeItem(DRAFT_KEY); } catch (_) {}
+  if (!gone.length) return;
+  clearedHere = [...clearedHere, ...gone].slice(-10);
+  try { draftStore().setItem(CLEARED_KEY, JSON.stringify([...readCleared(), ...gone].slice(-10))); } catch (_) { /* clearedHere has it */ }
 }
 
 /* ------------------------------------------------------------------ *
