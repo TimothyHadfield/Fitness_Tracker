@@ -31,6 +31,15 @@ now also against **50 famous lifters** (221 lifts; Seid, Eubank, Togi added 2026
 PWA with deploy notice · a temporary note-to-the-developer inbox (`#/notes`, take it out when the
 first users stop being new).
 
+**Three small additions 2026-12-31 (Tim: "should be the best of every app"; `tests/lookback`):**
+- **"Last time" is a button** (list and Auto-guide): a sheet with the best set, then the last five sessions
+  from any workout. `js/lookback.js` is pure; the best is `bestLifts()`'s. Reads `ownRowsFor(person on screen)`,
+  the rows the captions already hold, so no signal is needed; if they never come it shows the one line the
+  workout has. Everybody's sheet is theirs alone.
+- **"New best" as a set is finished:** `bestsOf(entry)` asks `personalBests()` about the finished sets and marks
+  the ones holding a record, so it matches the page after saving. Worked out each time, never in the draft;
+  Edit takes it back. "You" only: the app keeps no bests for others. `toast(…, { through: true })` lets taps by.
+
 **The site is published WITHOUT code comments since 2026-12-31.** Every push to main runs
 `.github/workflows/publish.yml` → `tools/build-site.mjs`: the tracked files, comments removed from js/, css/
 and sw.js, nothing renamed or reordered. It checks every script token by token and that every precached file
@@ -58,10 +67,7 @@ Chromium laptop. Bugs it found, all older than that day's pushes, fixed and live
 - After a deploy the app can reload once while opening instead of showing the bar (`reloadOnceForNewBuild`): meant.
 
 **Code-review fixes 2026-12-31 (six findings, all confirmed by a failing test first):**
-- `slow-answer-1231` (9a3f785): a change that waits for the network belongs to the PERSON who asked, not to
-  whoever is on screen when it lands (swap, add, equipment today, add person).
-- `deleted-stays-gone` (4bea8b1): a delete/edit owes the friends' copy a republish; the debt is a note on the
-  phone per account (`markPublishDue`), paid when the app is hidden, at next start, or before sign-out.
+- `slow-answer-1231`, `deleted-stays-gone` (`markPublishDue`) → `docs/archive/progress-2026-12-31.md`.
 - `right-account` (a898117): `lastCloudUid` is written at EVERY account change, each account has its own
   label for offline work, and `backend.write` refuses if the account moved ("Account changed, not saved.").
   **Workouts already waiting on a phone:** a label naming the account that connects, with no other account
@@ -93,15 +99,8 @@ sticks under the name (`--ex-head-h`). **Phase 2 (dropping the Edit list) is NOT
 **Set-loss audit 2026-12-01 (`tests/audit-1201`)** → `docs/archive/progress-2026-12-29.md`. Every "N sets"
 of an unsaved workout and Save itself read `savedPeople()`; `render`'s clock is pinned to 2026-09-05.
 
-**Tim approved 2026-12-29 ("keep wroking on whatever you recommend"):**
-`tests/private-import-1229` (13), `comeback-1229`, `light-max-1229` (9), each seen failing on a16eb44.
-**Imports are private:** `importRows` puts `private: true` on NEW sessions, `buildProjection` skips them;
-rows without the flag still publish (their sets can still show in the rating's top three) ·
-**after a long break** `suggestProgression` starts lighter (`COMEBACK`: 10 % at 8 weeks, 20 % at 6 months),
-with `suggestion.note` for the runner's "Last time" line, then earns half the way back per session
-(`historyFor(...).breaks`) · **light maxes:** `K_FLOOR` 12, so nothing from 53 lb up moves and 20×10 is 31,
-not 37 (`docs/research.md` §1.7). `MODEL_VERSION` 2026-12-29a, so saved goals offer a re-freeze.
-Progression compares sets with `setDifficulty()`, never `e1rm()`; so do charts restating at more reps.
+**Private imports, lighter start after a long break, light maxes 2026-12-29** →
+`docs/archive/progress-2026-12-31.md`. Progression compares sets with `setDifficulty()`, never `e1rm()`.
 
 **In-depth audit 2026-10-17 (Tim: "extreamly in-depth analysis … Keep working until you don't think
 you know what to improve"): DONE.** 5 analysts → 5 builders, all live (data safety, calculation,

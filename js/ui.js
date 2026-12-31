@@ -862,9 +862,10 @@ let toastTimer = null;
  *   toast('Saved')
  *   toast(friendlyError(err), { error: true })              stays 6 s, role=alert
  *   toast('Set 3 deleted', { action: { label: 'Undo', run } })  5 s, one button
+ *   toast('New best', { through: true })                    a tap lands on what is under it
  */
 export function toast(message, opts = {}) {
-  const { error = false, action = null } = opts || {};
+  const { error = false, action = null, through = false } = opts || {};
   // ⚠️ The one already on screen LEAVES rather than vanishing under the new
   // one — two toasts in a row is a queue, and a queue that teleports reads as
   // a flicker.
@@ -872,7 +873,7 @@ export function toast(message, opts = {}) {
   const hasAction = Boolean(action && action.label && typeof action.run === 'function');
   // An error is said at once (role=alert on the toast itself); everything else
   // goes through the page's one live region.
-  const t = el('div', { class: 'toast' + (error ? ' toast-error' : ''), ...(error ? { role: 'alert' } : {}) });
+  const t = el('div', { class: 'toast' + (error ? ' toast-error' : '') + (through ? ' toast-through' : ''), ...(error ? { role: 'alert' } : {}) });
   if (hasAction) {
     t.append(el('span', { class: 'toast-text', text: message }), ' ');
     let used = false;

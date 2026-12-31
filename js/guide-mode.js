@@ -198,6 +198,9 @@ export function attachGuide(ctx) {
       const c = n.cloneNode(true);
       c.classList.remove('is-out', 'has-more');
       for (const dot of c.querySelectorAll('.help-dot')) dot.remove();
+      // A copy has no tap of its own: "Last time" passes it to the real one.
+      const last = c.querySelector('.last-time');
+      if (last) last.addEventListener('click', () => { const b = n.querySelector('.last-time'); if (b) b.click(); });
       return c;
     });
     return el('div', { class: 'help-pop-body guide-note-all' }, ...lines);
@@ -615,8 +618,10 @@ export function attachGuide(ctx) {
     setsList.hidden = false;
     const fields = entry.fields || [];
     const items = [];
+    // 🆕 2026-12-31: "Best" where the tick stands, on a set that is a new best.
+    const bests = ctx.bestsOf ? ctx.bestsOf(entry) : null;
     const add = (num, aria, set, step, done, skipped, cls = '') => items.push({
-      num, aria, set, done, skipped, cls, step: { name: cur.name, entryIndex: cur.entryIndex, ...step },
+      num, aria, set, done, skipped, cls, best: Boolean(done && step.kind === 'set' && bests && bests.has(step.index)), step: { name: cur.name, entryIndex: cur.entryIndex, ...step },
     });
     // Warm-ups only where the runner lists them (solo lifts, never a superset).
     if (entry.group == null) {
@@ -639,10 +644,12 @@ export function attachGuide(ctx) {
       // Written only when it changed: new text under a finger loses the tap.
       if (b.num.textContent !== it.num) b.num.textContent = it.num;
       b.tick.hidden = !it.done || it.cls === ' is-drop';
+      const tick = it.best ? 'Best' : '✓';
+      if (b.tick.textContent !== tick) b.tick.textContent = tick;
       if (b.vals.textContent !== vals) b.vals.textContent = vals;
       b.node.className = `gs-row${it.cls}${now ? ' is-now' : ''}${it.done ? ' is-done' : ''}${it.skipped ? ' is-skip' : ''}`;
       b.node.setAttribute('aria-current', now ? 'step' : 'false');
-      b.node.setAttribute('aria-label', it.aria + (now ? '' : `, ${vals}`) + (it.done ? ', done' : it.skipped ? ', skipped' : ''));
+      b.node.setAttribute('aria-label', it.aria + (now ? '' : `, ${vals}`) + (it.done ? ', done' : it.skipped ? ', skipped' : '') + (it.best ? ', new best' : ''));
     });
     const nodes = items.map((it, k) => setBtns[k].node);
     if (nodes.length !== setsList.children.length) setChildren(setsList, ...nodes);
@@ -834,6 +841,7 @@ export function attachGuide(ctx) {
     }
     lastNext = Date.now();
     const done = cur;
+    if (!skip && set && !had.wasDone && isDoneSet(set) && ctx.sayBest) ctx.sayBest(entry, done.index);
     // A weight held as a possible slip was not carried when it was typed.
     if (firstTime && done.kind === 'set' && set.touched && ctx.isTypo
       && ctx.isTypo(entry, ctx.exMap.get(entry.exerciseId), set)) carryWeight(entry, done.index);
