@@ -142,6 +142,7 @@ const SHELL = [
   './js/bar-view.js',
   './js/warmup.js',
   './js/live-session.js',
+  './js/lookback.js',
   './js/strength-observations.js',
   './js/shared-map.js',
   './js/exercise-estimate.js',

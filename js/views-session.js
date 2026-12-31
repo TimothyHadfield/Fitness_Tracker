@@ -9,8 +9,9 @@ import { totalResistance, bodyWeightOn } from './e1rm.js';
 import {
   setChildren, el, icon, iconBtn, toast, screenShell, emptyState, stepper,
   fmtSet, confirmSheet, fmtDateLong, openSheet, exerciseLabel, goBack, refreshRoute,
-  parkScreen, helpDot, fmtTime, friendlyError, oneAtATime,
+  parkScreen, helpDot, fmtTime, friendlyError, oneAtATime, relativeDay,
 } from './ui.js';
+import { lookbackOf } from './lookback.js';
 import { alternativesFor } from './exercise-families.js';
 import {
   saveDraft as writeDraft, draftMoved, loadDraft, clearDraft, liveDraft, staleDraft,
@@ -2593,8 +2594,13 @@ export async function SessionView(workoutId) {
         ? el('div', { class: 'note-card' }, el('b', { text: 'Note' }), el('span', { text: entry.notes }))
         : null,
       last: entry.hadHistory
-        ? el('div', { class: 'prefill-note' }, icon('check', 16),
-            el('span', {}, 'Last time: ', el('b', { text: entry.lastSummary }), why))
+        // 🆕 2026-12-31: a tap shows the last few sessions and the best one.
+        ? el('div', { class: 'prefill-note' }, el('button', {
+            class: 'last-time', type: 'button', 'aria-haspopup': 'dialog',
+            // The Auto-guide's note has a tap of its own around this one.
+            onClick: (e) => { e.stopPropagation(); openLookback(entry); },
+          }, icon('check', 16),
+            el('span', {}, 'Last time: ', el('b', { text: entry.lastSummary }), why), icon('right', 14)))
         : null,
       targets: entry.targets
         ? (entry.targets.withheld === null
@@ -2627,6 +2633,44 @@ export async function SessionView(workoutId) {
         ? meta('No opening weight — nothing you have recorded is close enough.')
         : null,
     };
+  }
+
+  /**
+   * 🆕 2026-12-31: WHAT "LAST TIME" OPENS — the best set of this lift, then the
+   * last few sessions of it, for the person on screen. Reading only: the draft
+   * and the open set are untouched. The rows are the ones the captions already
+   * read, so it needs no signal; until they are in (or if a friend's never
+   * come), the one line the workout holds is shown instead.
+   */
+  function openLookback(entry) {
+    commitTyped();
+    const name = state.forName;
+    const ex = exMap.get(entry.exerciseId) || {};
+    const fields = entry.fields || ex.fields || ['weight', 'reps'];
+    const text = (s) => fmtSet(s, fields, entry.loadType || ex.loadType || null);
+    const line = (head, sub, sets) => el('div', { class: 'finish-ex' },
+      el('div', { class: 'finish-ex-name' }, head, sub ? el('span', { class: 'lookback-sub', text: sub }) : null),
+      el('div', { class: 'finish-ex-sets' }, ...sets.map((t, i) => el('span', {
+        class: 'finish-set', text: t + (i < sets.length - 1 ? ' ·' : ''),
+      }))));
+    const body = el('div', { class: 'lookback' }, line('Last time', '', [entry.lastSummary]));
+    const fill = (rows) => {
+      const { sessions, best } = lookbackOf(rows, {
+        exerciseId: entry.exerciseId, workoutId: state.workoutId, location: state.location, exercise: ex, exMap,
+      });
+      if (!sessions.length) return;
+      setChildren(body,
+        best ? line('Best', best.date ? relativeDay(best.date) : '', [text(best)]) : null,
+        ...sessions.map((s) => line(s.date ? relativeDay(s.date) : 'Earlier', s.name,
+          s.sets.flatMap((set) => [text(set), ...minisOf(set).map((m) => `↳ ${text(m)}`)]))));
+    };
+    const ready = historyReady.get(personKey(name));
+    if (ready) fill(ready);
+    else ownRowsFor(name).then((rows) => { if (rows) fill(rows); });
+    openSheet({
+      title: (state.guestNames.length ? `${name || 'You'} · ` : '') + entry.exerciseName,
+      body,
+    });
   }
 
   /** The general warm-up ("Dynamic stretch · …"), once a session: on the

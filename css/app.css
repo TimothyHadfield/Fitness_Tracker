@@ -1764,6 +1764,16 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
 }
 .prefill-note b { color: var(--accent); font-weight: var(--fw-med); }
 .prefill-note svg { flex: none; color: var(--good); }
+/* 2026-12-31: a tap opens the last few sessions. Same words, same place; the
+   small arrow is what says it can be tapped, and ::after gives the thumb room. */
+.last-time {
+  position: relative; display: flex; align-items: center; gap: 6px; min-width: 0;
+  font: inherit; color: inherit; text-align: left;
+}
+.last-time::after { content: ''; position: absolute; inset: -12px -8px; }
+.prefill-note .last-time > svg:last-child { color: var(--ink-faint); margin-left: -3px; }
+.last-time:active { opacity: .7; }
+.lookback-sub { margin-left: 8px; font-size: var(--fs-md); font-weight: var(--fw-reg); color: var(--ink-faint); }
 
 /* What an assist machine's number really means, under the steppers that set it.
    The box says 70 and the lifter is moving 110, so the 110 is the accented one:

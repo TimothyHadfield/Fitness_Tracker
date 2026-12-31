@@ -198,6 +198,9 @@ export function attachGuide(ctx) {
       const c = n.cloneNode(true);
       c.classList.remove('is-out', 'has-more');
       for (const dot of c.querySelectorAll('.help-dot')) dot.remove();
+      // A copy has no tap of its own: "Last time" passes it to the real one.
+      const last = c.querySelector('.last-time');
+      if (last) last.addEventListener('click', () => { const b = n.querySelector('.last-time'); if (b) b.click(); });
       return c;
     });
     return el('div', { class: 'help-pop-body guide-note-all' }, ...lines);
