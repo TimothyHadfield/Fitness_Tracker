@@ -147,5 +147,36 @@ ok(!/signInAnonymously\(/.test(src.replace(/export function createUserKeeper[\s\
   ok(FB.droppedAccount() === null, 'forgetDropped() clears it');
 }
 
+/* Signing out with no signal (2026-12-31, seen in a real browser): the account was
+ * gone, but no guest account could be made, so the sign-out ended in an error and
+ * the first person's open workout stayed on the phone for the next one. The real
+ * backend object runs here on a stand-in for the SDK, up to its own sign-out. */
+{
+  const tail = src.slice(src.indexOf('  async signOut() {'));
+  const body = tail.slice(0, tail.indexOf('\n  },') + 4).replace(/,\s*$/, '');
+  const run = async (signInAnonymously) => {
+    const state = { user: { uid: 'ann' }, out: false };
+    const authClient = { currentUser: state.user };
+    const c = { authClient, auth: { signOut: async () => { authClient.currentUser = null; state.out = true; } } };
+    const make = new Function('init', 'forgetDropped', 'localShardCache', 'SHARDED_COLLECTIONS', 'FB', 'signInAnonymously',
+      `let user = { uid: 'ann' }, leftAt = 0;
+       const { describeUser, guestIfReachable, createUserKeeper } = FB;
+       const authClient = { currentUser: null };
+       const keepUser = createUserKeeper({ auth: { signInAnonymously }, authClient, getUser: () => user, setUser: (u) => { user = u; } });
+       return ({ ${body} });`);
+    const b = make(async () => c, () => {}, () => ({ clear() {} }), [], FB, signInAnonymously);
+    const t = Date.now();
+    const res = await Promise.race([b.signOut().then((u) => ({ u }), (e) => ({ e })),
+      new Promise((r) => setTimeout(() => r({ stuck: true }), 6000))]);
+    return { ...res, out: state.out, ms: Date.now() - t };
+  };
+  const guest = await run(async (cl) => { cl.currentUser = { uid: 'g', isAnonymous: true }; return { user: cl.currentUser }; });
+  ok(guest.out && guest.u && guest.u.uid === 'g', 'signing out with signal ends as a guest, as before');
+  const none = await run(async () => { throw Object.assign(new Error('no signal'), { code: 'auth/network-request-failed' }); });
+  ok(none.out && !none.e && none.u === null, `signing out with no signal is a sign-out, not an error (${none.e ? none.e.message : 'ok'})`);
+  const dead = await run(() => new Promise(() => {}));
+  ok(dead.out && !dead.stuck && dead.u === null, `a signal that answers nothing does not hold it up (${dead.stuck ? 'still waiting after 6 s' : dead.ms + ' ms'})`);
+}
+
 console.log(fails ? `\n${fails} FAIL` : '\nall PASS');
 process.exit(fails ? 1 : 0);

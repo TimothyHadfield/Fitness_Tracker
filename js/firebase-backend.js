@@ -129,6 +129,19 @@ export function createUserKeeper({ auth, authClient, getUser, setUser, onSigned 
   };
 }
 
+/**
+ * The guest account after a sign-out, or null when there is no signal for one.
+ * The person IS signed out by then, so this neither fails nor waits long: it
+ * used to end in "could not sign out" and leave their open workout on the
+ * phone for the next person (2026-12-31). The next call asks again (init()).
+ */
+export async function guestIfReachable(ensure, ms = 4000) {
+  let timer;
+  const guest = Promise.resolve().then(ensure).catch(() => null);
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+  return Promise.race([guest, late]).finally(() => clearTimeout(timer));
+}
+
 async function connect() {
   if (ctxPromise) return ctxPromise;
 
@@ -1729,8 +1742,7 @@ export const FirebaseBackend = {
     // Through the keeper: the listener asks for a guest account at the same
     // moment, and two asks must not make two accounts.
     user = null;
-    await keepUser();
-    return describeUser(user);
+    return describeUser(await guestIfReachable(keepUser));
   },
 
   // The link in the email leads back to Sign in here, not to a Firebase page
