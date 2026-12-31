@@ -9751,7 +9751,7 @@ ok(!data.querySelector('.rep-target'),
   saveDraft({ ...real, startedOn: '2020-01-01' });
   ok(!liveDraft(today) && !liveSessionBar({ route: 'home', today }),
      "🚨 yesterday's draft is not a live workout, and the bar reads the same rule the runner does");
-  saveDraft(real);
+  saveDraft({ ...real });   // a new copy: `real` itself is now behind the disk, and refused (2026-12-31)
   ok(Boolean(liveSessionBar({ route: 'home', today })),
      '⚠️ the vacuity guard for that — today\'s draft still shows, so the check above is the DATE '
      + 'and not a bar that never renders');
