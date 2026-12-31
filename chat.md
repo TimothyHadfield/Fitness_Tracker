@@ -481,7 +481,8 @@ Asked · Decided · Built · Verified how · Open.
 ## 2026-12-31 (later still) · Three small additions (builder, branch lookback)
 - **Asked:** the manager, from Tim's "should be the best of every app": tap "Last time" · say "new best" when
   the set is finished · filter the programs. Each live on its own.
-- **Built:** 1. the "Last time" sheet · 2. "New best" as a set is finished. Details: progress.md's Status.
+- **Built:** 1. the "Last time" sheet · 2. "New best" as a set is finished ·
+  3. chips that filter Ready-made programs. Details: progress.md's Status.
 - **Decided:** "Last time" keeps its words and place, with a small arrow; five sessions, from any workout.
   A set is marked only while it holds a record the page after saving would print, and only on "You": the app
   keeps no bests for anybody else.
