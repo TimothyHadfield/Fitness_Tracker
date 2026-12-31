@@ -446,3 +446,16 @@ Asked · Decided · Built · Verified how · Open.
   WebKit shots at 393 and laptop width.
 - **Open:** new words for Tim: "Enter a weight up to 800 lbs" (362 kg) and "Enter a birth year from 1906
   to 2021".
+
+## 2026-12-31 · Code-review findings fixed (builder fix-fitness, branch review-fixes)
+- **Asked:** Tim to the manager: *"a code review would be good, but also something where it would actually be
+  improved in some way aswell"*; go given 12-31 for the six findings on this app.
+- **Built:** four pushes, in progress.md's first Status block: slow answers and the wrong person · deleted
+  workouts leaving friends' copies at once · offline workouts and the right account · old copies and Discard.
+- **Decided (builder):** a workout already waiting under a label nobody can prove stays on the phone, given to
+  no one · a screen behind another tab redraws itself and loses the tap that found out · a draft that is
+  missing without a Save or Discard is written again.
+- **Verified how:** each finding seen failing first (19, 12, 23 and 12 checks), full plain suite before each
+  push, live files compared with each commit, WebKit shots of a group workout in the demo.
+- **Open:** offer the stuck workouts back ("These were saved on this phone. Yours?") = Tim's call · new words:
+  "Account changed, not saved.", "This workout was saved or discarded in another tab." · real Firestore.

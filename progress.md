@@ -1,7 +1,7 @@
 # Fitness Tracker — progress (handoff for Claude)
 
 ## START HERE
-_2026-12-30: new-user bug fixes (first Status block). 2026-12-29: 3D exercise figures. 2026-12-01: set-loss audit live. 2026-11-10: the 5 Waiting defaults built on branch defaults-1110 (Status "Defaults built"); rules
+_2026-12-31: code-review fixes (first Status block). 2026-12-29: 3D exercise figures. 2026-12-01: set-loss audit live. 2026-11-10: the 5 Waiting defaults built on branch defaults-1110 (Status "Defaults built"); rules
 not yet deployed. Last full update 2026-10-17 evening. Repo-local `core.autocrlf=false` (CRLF broke
 `shell.test`). Snapshots: `docs/archive/progress-2026-10-17b.md`, `-10-17`, `-09-28`, `-09-27`, `-09-25`. Headings in chat.md are a SESSION sequence; git is the
 tie-breaker on dates. For Claude only; Tim doesn't read this.
@@ -32,13 +32,25 @@ now also against **50 famous lifters** (221 lifts; Seid, Eubank, Togi added 2026
 PWA with deploy notice · a temporary note-to-the-developer inbox (`#/notes`, take it out when the
 first users stop being new).
 
-**New-user bugs 2026-12-30 (`tests/newuser-1230` 54, each group seen failing on 3993db1):** the update bar
-compares file CONTENTS when the headers differ (`isDifferent`, sw.js: GitHub's servers date one deploy 1–6 s
-apart) · on a first-ever lift the sets not opened yet hold the app's guess, so "N sets not finished" missed
-them and "Count them" dropped them; both now read `countedEntry()`, which copies the set above as opening it
-does (`filledFromAbove`, session-draft.js: one rule for the list, the guide and the question). A lift with no
-set of yours in it, or a skipped set, is still never counted · typed reps stop at 200 (1000 with no weight
-box), body weight at 800 lbs, birth year at ages 5–120; numbers saved earlier still show.
+**Code-review fixes 2026-12-31 (six findings, all confirmed by a failing test first):**
+- `slow-answer-1231` (9a3f785): a change that waits for the network belongs to the PERSON who asked, not to
+  whoever is on screen when it lands (swap, add, equipment today, add person).
+- `deleted-stays-gone` (4bea8b1): a delete/edit owes the friends' copy a republish; the debt is a note on the
+  phone per account (`markPublishDue`), paid when the app is hidden, at next start, or before sign-out.
+- `right-account` (a898117): `lastCloudUid` is written at EVERY account change, each account has its own
+  label for offline work, and `backend.write` refuses if the account moved ("Account changed, not saved.").
+  **Workouts already waiting on a phone:** a label naming the account that connects, with no other account
+  since (`SURE_KEY`), goes up once as before. Any other old label can't be proven right, so it goes to nobody:
+  rows and label stay on the phone (`strandedWrites:unsure:…`) and block nothing; saving such a row again
+  puts it under the account signed in then. Nothing offers them back yet.
+- `draft-guard-1231` (e835415): the draft carries `rev`; `saveDraft` refuses a copy that is behind, and
+  `clearDraft` leaves the start time in `ftrack:v1:draftCleared` so a late save can't revive it. A MISSING
+  draft without that is written again (never lose sets to a dropped key). In tests, reusing one `startedAt`
+  after `clearDraft` on the SAME object is refused; a new object always writes.
+- `tests/fake-cloud.mjs` = several accounts on one fake Firestore, for tests like these.
+
+**New-user bugs 2026-12-30 (`newuser-1230`) and wrong numbers/imports 2026-12-29 (`calc-1229`,
+`import-1229`)** → `docs/archive/progress-2026-12-31.md`. Open: ui.js stepper `display()` rounds kg to one decimal.
 
 **3D exercise figures 2026-12-29 (Tim: "Start adding the Talktofit designs to the Fitness app now";
 `tests/exercise-3d`):** tapping a lift's name opens a full-screen 3D figure, Correct form | Mistakes.
@@ -47,17 +59,6 @@ imported on the tap · `exercise-3d/` + `js/exercise-3d-data.js` are GENERATED b
 `tools/build-exercise-3d.mjs` (needs the upstream clone; usage in its header) · sw.js keeps files in
 their own cache (`exercise-3d-v1`, 200 max, never in SHELL). Rows inside a button stay plain text; a
 bought picture beats the figure. 230 of ours covered; what was left out and why: `docs/exercise-3d.md`.
-
-**Wrong numbers and imports 2026-12-29 (`tests/calc-1229` 42, `tests/import-1229` 21; seen failing on
-087ba05):** `ownBestSet` rule 4: a newer, better set takes the seat (a benchmark stands 21 days against a
-long set; same-day back-offs never win) · a plan's fixed reps earn a too-big step with extra reps
-(`earnReps`, progression.js) · `volumeWindow` ignores sessions over a week older than its window · rep
-records are held only for a jump of 10+ · 41.25 kg shows as 41.25 · Strava: metres column, UTC dates →
-this device's day; Cronometer Metric/Unit/Amount files; Fitbod `isWarmup`. Profile/runner max = now, Data
-and records = best ever: meant to differ. Fixed in the runner the same day
-(`workout-1229` group N): the first per-hand weight is halved before the curve; `pastPlan`'s extra rep is
-pre-filled; Apple Health is off the import screen (parser kept). **Open:** ui.js stepper `display()` still
-rounds kg to one decimal.
 
 **Workout screen, phases 0 and 1 2026-12-29 (`docs/workout-screen-plan.md`, BUILT section;
 `tests/workout-1229`):** every set in the Auto-guide is a button; a finished one opens with a small Edit
@@ -356,6 +357,8 @@ caption (their bodyweight isn't on this phone).
 ## NOT verified
 _Tim's rule bans device warnings ("not verified on a phone"). This list is only for claims no screen
 can check._
+- **2026-12-31 review fixes:** account changes, offline carrying and the republish note ran against a fake
+  cloud, never real Firestore; two tabs = two runners in one jsdom page, not two real browser tabs.
 - **2026-12-29 3D figures:** speed, heat and memory on a real iPhone (only headless WebKit and Chromium).
 - **2026-09-28 sign-in:** WHY the brother's user dropped is reasoned (likely Safari storage eviction
   mid-visit; plain Firebase Auth has no anonymous auto-cleanup). Google delete's re-auth popup after
@@ -461,8 +464,7 @@ can check._
   `docs/chat-archive.md` · chat before 2026-09-15 · `docs/*-plan.md` · feature plans · `docs/research.md`.
 - **Tests:** `node tests/<name>.test.mjs` for each no-Chrome suite (needs `npm i --no-save jsdom
   jsqr`); `rules` and `sync-merge` need the emulator + Temurin 21; `sw-update` needs Chrome.
-  **Last run 2026-10-17 (motion audit, on top of data safety + calc + visuals + runner): 96 suites,
-  9,704 PASS, 0 FAIL, sw-update 13/0 (count includes plates-visual's "ok" lines — grep `PASS|ok `);
+  **Last run 2026-12-31 (95765e5): 111 suites, 10,275 PASS, 0 FAIL (sw-update last 12-29);
   `motion`'s "lets go of them at rest" flaked once under load, passes alone;
   rules/sync-merge last 2026-09-27: 274/0 and 14/0 under the emulator.** Check
   EXIT CODES too — a crashed suite prints no FAIL. All at once (PowerShell):
