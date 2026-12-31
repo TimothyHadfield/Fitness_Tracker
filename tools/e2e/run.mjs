@@ -233,7 +233,7 @@ const scenarios = {
     const sheet = () => p.evaluate(() => [...document.querySelectorAll('.sheet')].map((s) => s.innerText.replace(/\s+/g, ' ')).join(' | '));
     const pageBests = () => p.evaluate(() => [...document.querySelectorAll('.finish-pr')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | '));
     const peek = async (tag) => {
-      await p.locator('.last-time:visible').first().click(); await p.waitForSelector('.sheet .finish-ex'); await sleep(700);
+      await p.locator('.last-time:visible').first().click(); await p.waitForSelector('.sheet .finish-ex'); await sleep(ENGINE === 'webkit' ? 2000 : 700);
       const t = await sheet(); await shot(p, tag);
       await p.locator('.sheet [aria-label=Close]').last().click(); await sleep(600);
       return t;
@@ -263,11 +263,13 @@ const scenarios = {
     await p.locator('.person-add').click(); await sleep(900);
     await button(p, /Someone new|new person|Type a name/i).click(); await sleep(500);
     await p.locator('input[aria-label="Their name"]').fill('Sam'); await button(p, /^Add$/).click(); await sleep(1200);
-    await ph.signalGone();
+    const me = async () => { await p.locator('.person-chip').first().click(); await sleep(800); };   // a new person is up first
+    await me(); await ph.signalGone();
     t = await peek('two-last-time');
     ok(/You · /.test(t) && /107\.5 lbs × 5/.test(t), 'no signal: mine opens, with the workout just saved in it', t);
     await doSet(p, 112.5, 5);
     ok(/^You: new best · 112\.5 lbs × 5$/.test(await said()) && await marks() === '', 'my best is said, on a screen that is already Sam’s', [await said(), await marks()]); await shot(p, 'two-new-best');
+    await sleep(3200);      // that note leaves by itself
     await doSet(p, 80, 5);
     ok(await marks() === '1' && !/best/i.test(await said()), 'back on mine it is marked; none is claimed for Sam', [await marks(), await said()]); await shot(p, 'two-mine');
     await doSet(p, 105, 5); await doSet(p, 85, 5); await nextLift(p);
@@ -278,7 +280,7 @@ const scenarios = {
     // Sam's turn has Sam's own past, still with no signal; then the guide
     await go(p, '#/home'); await go(p, '#/session/' + id); await sleep(800);
     await p.locator('.person-add').click(); await sleep(900);
-    await p.locator('.sheet .person-pick button').filter({ hasText: 'Sam' }).first().click(); await sleep(1200);
+    await p.locator('.sheet .person-pick button').filter({ hasText: 'Sam' }).first().click(); await sleep(1200); await me();
     await doSet(p, 100, 5);
     t = await peek('sam-last-time');
     ok(/Sam · /.test(t) && /85 lbs × 5/.test(t) && !/112\.5|105 lbs/.test(t), 'on Sam’s turn it is Sam’s, and only Sam’s', t);
