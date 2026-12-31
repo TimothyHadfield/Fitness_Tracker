@@ -174,6 +174,7 @@ async function active() {
       remoteFailure = null;
       await adoptLocalData(mod);
       await carryStrandedWrites(mod);
+      watchAccount(remoteImpl);
       return remoteImpl;
     } catch (err) {
       // Losing the cloud must never stop someone logging a set mid-workout.
@@ -246,6 +247,98 @@ async function adoptLocalData(mod) {
 const STRANDED_KEY = NS + 'strandedWrites';
 const LAST_UID_KEY = NS + 'lastCloudUid';
 
+/* 🚨 2026-12-31 (code review): THE LABEL WAS OFTEN THE WRONG ACCOUNT.
+ * LAST_UID_KEY was written only when the app STARTED with a connection. Sign in,
+ * then log a workout offline, and it was labelled with the guest before; it never
+ * went up, and every later offline workout joined the same label. With two people
+ * on one phone, one's workout could go to the other. Now every change of account
+ * is written down (watchAccount), and each account has its own label.
+ *
+ * WHAT HAPPENS TO WORKOUTS ALREADY WAITING ON A PHONE (labels with no `v: 2`):
+ *   - Label = the account connecting now, and no other account has connected
+ *     since it was written: carried up, once, by id, exactly as before. That is
+ *     provable: a label still equal to LAST_UID_KEY has seen no other start,
+ *     and offline work is always followed by a start as whoever wrote it.
+ *   - Anything else: the label may name a guest, or another person, and nothing
+ *     on the phone tells which. It is given to NOBODY. The rows and the label
+ *     stay on the phone (`strandedWrites:unsure:…`), out of the way of new work.
+ *   - Saving such a row again puts it under the account signed in then.
+ * SURE_KEY says LAST_UID_KEY was written by this rule, not by an older build. */
+const SURE_KEY = NS + 'lastCloudUidSure';
+const readJSON = (key) => {
+  try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v && typeof v === 'object' ? v : null; } catch (_) { return null; }
+};
+
+/** `null` = nobody is signed in. */
+function rememberUid(uid) {
+  try {
+    localStorage.removeItem(SURE_KEY);   // if the next line fails, nothing claims to be sure
+    localStorage.setItem(LAST_UID_KEY, uid || '');
+    localStorage.setItem(SURE_KEY, uid || '');
+  } catch (_) { /* storage full */ }
+}
+const watched = new WeakSet();
+function watchAccount(impl) {
+  if (!impl || typeof impl.onUserChange !== 'function' || watched.has(impl)) return;
+  watched.add(impl);
+  impl.onUserChange(() => {
+    // Nobody for a moment (dropped by the server, a guest on its way) is not a
+    // new owner; signing out on purpose says so itself (auth.signOut).
+    const uid = accountNow();
+    if (uid) rememberUid(uid);
+  });
+}
+
+/** The signed-in uid, `null` for nobody, `undefined` when there is no cloud to ask. */
+function accountNow() {
+  try { return remoteImpl && remoteImpl.currentUid ? remoteImpl.currentUid() : undefined; } catch (_) { return undefined; }
+}
+/** Throws when the account is no longer the one a save began in. */
+function stillAccount(by) {
+  const now = accountNow();
+  if (by !== undefined && now !== undefined && now !== by) throw new Error('Account changed, not saved.');
+}
+
+/** Labels set aside: every one but the current STRANDED_KEY. */
+function parkedKeys() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(STRANDED_KEY + ':')) out.push(k);
+    }
+  } catch (_) { /* no list of keys: nothing set aside to see */ }
+  return out;
+}
+/** Set the current label aside, whole. */
+function parkLabel(flag) {
+  const raw = localStorage.getItem(STRANDED_KEY);
+  const key = `${STRANDED_KEY}:${flag.v === 2 ? flag.uid || 'nobody' : 'unsure'}:${flag.at || ''}:${Math.random().toString(36).slice(2, 7)}`;
+  localStorage.removeItem(STRANDED_KEY);   // first, so a full phone has room for it
+  try { localStorage.setItem(key, raw); } catch (err) { localStorage.setItem(STRANDED_KEY, raw); throw err; }
+}
+/** A row belongs to whoever saved it last, so it leaves every other label. */
+function claimRows(collection, ids, fields) {
+  for (const key of parkedKeys()) {
+    const flag = readJSON(key);
+    if (!flag) continue;
+    const had = JSON.stringify(flag);
+    if (collection === 'settings') {
+      for (const f of fields || []) if (flag.fields) delete flag.fields[f];
+    } else {
+      const mine = new Set(ids.map(String));
+      if (flag.ids && flag.ids[collection]) {
+        flag.ids[collection] = flag.ids[collection].filter((id) => !mine.has(String(id)));
+        if (!flag.ids[collection].length) delete flag.ids[collection];
+      }
+      for (const id of ids) if (flag.deleted && flag.deleted[collection]) delete flag.deleted[collection][id];
+    }
+    const holds = Object.keys(flag.ids || {}).length || Object.values(flag.deleted || {}).some((d) => Object.keys(d).length);
+    if (!holds) localStorage.removeItem(key);
+    else if (JSON.stringify(flag) !== had) localStorage.setItem(key, JSON.stringify(flag));
+  }
+}
+
 /* 🚨 ONLY THE ROWS WRITTEN WHILE STRANDED, BY ID. This device can still hold
  * rows from long before (adoptLocalData copies up and leaves the originals),
  * and merging the whole collection would bring back anything deleted in the
@@ -262,11 +355,14 @@ const LAST_UID_KEY = NS + 'lastCloudUid';
  * tests/stranded-w4.test.mjs holds the reproductions. */
 function markStranded(collection, ids, change = {}) {
   try {
-    let flag = null;
-    try { flag = JSON.parse(localStorage.getItem(STRANDED_KEY) || 'null'); } catch (_) { flag = null; }
-    if (!flag || typeof flag !== 'object') {
-      flag = { at: new Date().toISOString(), uid: localStorage.getItem(LAST_UID_KEY) || null, ids: {} };
-    }
+    const last = localStorage.getItem(LAST_UID_KEY);
+    const uid = last || null;
+    const sure = last !== null && localStorage.getItem(SURE_KEY) === last;
+    let flag = readJSON(STRANDED_KEY);
+    // Somebody else's, or an older build's: it is not added to.
+    if (flag && ((flag.uid || null) !== uid || (flag.v === 2) !== sure)) { parkLabel(flag); flag = null; }
+    if (!flag) flag = { at: new Date().toISOString(), uid, ids: {}, ...(sure ? { v: 2 } : {}) };
+    claimRows(collection, [...ids, ...(change.deleted || [])], change.fields);
     if (!flag.ids || typeof flag.ids !== 'object') flag.ids = {};
     const at = new Date().toISOString();
     const known = new Set(flag.ids[collection] || []);
@@ -356,12 +452,14 @@ function changedIds(before, rows) {
  * it with a fake cloud. Exported for tests/store-overhaul.test.mjs.
  *
  * @param {object} remote  { read(c), write(c, rows) } — the cloud backend
- * @param {object} opts    { uid, mergeRows, storage, readLocal(c) }
+ * @param {object} opts    { uid, mergeRows, storage, readLocal(c), key? } — `key`
+ *                         is the label to work through, the current one if left out
  * @returns {Promise<{merged: string[], failed: string[], skipped?: string}>}
  */
 export async function absorbStrandedWrites(remote, opts) {
   const storage = opts.storage;
-  const raw = storage.getItem(STRANDED_KEY);
+  const key = opts.key || STRANDED_KEY;
+  const raw = storage.getItem(key);
   if (!raw) return { merged: [], failed: [] };
   let flag = {};
   try { flag = JSON.parse(raw) || {}; } catch (_) { flag = {}; }
@@ -394,7 +492,13 @@ export async function absorbStrandedWrites(remote, opts) {
         const row = local[0];
         if (row) {
           const cloudRow = (await remote.read(c))[0];
-          if (!cloudRow) {
+          if (!cloudRow && flag.v === 2 && flag.fields) {
+            // The phone's row can hold another person's details too (2026-12-31):
+            // only what this account changed goes up.
+            const own = { id: 'settings', updatedAt: new Date().toISOString() };
+            for (const k of Object.keys(flag.fields)) if (row[k] !== undefined) own[k] = row[k];
+            await remote.write(c, [own]);
+          } else if (!cloudRow) {
             await remote.write(c, [row]);
           } else {
             // Field by field: a field changed offline wins unless the cloud row
@@ -463,18 +567,42 @@ export async function absorbStrandedWrites(remote, opts) {
       console.error('Could not carry offline ' + c + ' into your account.', err);
     }
   }
-  if (!failed.length) storage.removeItem(STRANDED_KEY);
-  else { try { storage.setItem(STRANDED_KEY, JSON.stringify(flag)); } catch (_) { /* keeps the old flag */ } }
+  if (!failed.length) storage.removeItem(key);
+  else {
+    // Part of it is in this account now, so the rest is this account's too.
+    if (!flag.uid && opts.uid) flag.uid = opts.uid;
+    try { storage.setItem(key, JSON.stringify(flag)); } catch (_) { /* keeps the old flag */ }
+  }
   return { merged, failed };
+}
+
+/** An older build's label: made sure of, or set aside (see SURE_KEY). */
+function settleOldLabel(uid) {
+  const flag = readJSON(STRANDED_KEY);
+  if (!flag || flag.v === 2 || !uid) return;
+  const last = localStorage.getItem(LAST_UID_KEY) || null;
+  if ((!flag.uid || flag.uid === uid) && (!last || last === uid)) {
+    localStorage.setItem(STRANDED_KEY, JSON.stringify({ ...flag, uid, v: 2 }));
+  } else parkLabel(flag);
 }
 
 async function carryStrandedWrites(mod) {
   try {
-    const user = mod.FirebaseBackend.currentUser && mod.FirebaseBackend.currentUser();
+    const impl = mod.FirebaseBackend;
+    const user = impl.currentUser && impl.currentUser();
     const uid = user && user.uid ? user.uid : null;
-    if (localStorage.getItem(STRANDED_KEY)) {
-      const out = await absorbStrandedWrites(mod.FirebaseBackend, {
-        uid, mergeRows: mod.mergeRows, storage: localStorage,
+    settleOldLabel(uid);
+    // Read from one account and written to the same one, or not at all.
+    const same = () => { if (impl.currentUid && impl.currentUid() !== uid) throw new Error('Account changed, not carried.'); };
+    const remote = {
+      read: async (c) => { same(); const rows = await impl.read(c); same(); return rows; },
+      write: async (c, rows, o) => { same(); return impl.write(c, rows, o); },
+    };
+    for (const key of [STRANDED_KEY, ...parkedKeys()]) {
+      const flag = readJSON(key);
+      if (!flag || flag.v !== 2 || (flag.uid && flag.uid !== uid)) continue;
+      const out = await absorbStrandedWrites(remote, {
+        uid, mergeRows: mod.mergeRows, storage: localStorage, key,
         readLocal: (c) => LocalBackend.read(c),
       });
       if (out.merged.length) {
@@ -484,7 +612,7 @@ async function carryStrandedWrites(mod) {
         console.info('Offline changes carried into your account:', out.merged.join(', '));
       }
     }
-    if (uid) localStorage.setItem(LAST_UID_KEY, uid);
+    if (uid && (!impl.currentUid || impl.currentUid() === uid)) rememberUid(uid);
   } catch (err) {
     console.error('Could not carry offline changes into your account.', err);
   }
@@ -505,15 +633,35 @@ async function carryStrandedWrites(mod) {
  * hold one each and wait on each other. Never call a queued function from
  * inside a job on the same collection (it would wait on itself). */
 const queueTails = new Map();
-function inQueue(collections, job) {
+/* 🚨 2026-12-31 (code review): ONE ACCOUNT PER JOB. A save that read one
+ * person's rows and wrote them after a sign-in landed in the next person's
+ * account. `by` is the account the job was asked for in; the job passes it to
+ * every backend.write, which refuses if it has changed since. */
+function inQueue(collections, job, by = accountNow()) {
   const names = Array.isArray(collections) ? collections : [collections];
   const before = names.map((c) => queueTails.get(c) || Promise.resolve());
-  const run = Promise.all(before).then(() => job());
+  const run = Promise.all(before).then(async () => {
+    if (by === undefined) { await active(); by = accountNow(); }   // the first save of a visit
+    stillAccount(by);
+    return job(by);
+  });
   const settled = run.catch(() => {});
   for (const c of names) queueTails.set(c, settled);
   return run;
 }
 function inSettingsQueue(job) { return inQueue(['settings'], job); }
+
+/** Saves made of several jobs, still running (saveSession, deleteSession). */
+let savesOpen = 0;
+/** Resolves once every save asked for so far has finished, well or badly. */
+async function savesSettled() {
+  for (;;) {
+    const tails = [...queueTails.values()];
+    await Promise.all(tails);
+    await new Promise((r) => { setTimeout(r, savesOpen ? 25 : 0); });
+    if (!savesOpen && [...queueTails.values()].every((t, i) => t === tails[i])) return;
+  }
+}
 
 /**
  * One read-modify-write of one collection, queued. `change(rows)` gets a copy
@@ -522,13 +670,13 @@ function inSettingsQueue(job) { return inQueue(['settings'], job); }
  * named, never inferred by the backend.
  */
 function rmw(collection, change, opts) {
-  return inQueue([collection], async () => {
+  return inQueue([collection], async (by) => {
     const rows = await backend.read(collection);
     const next = await change(rows.slice());
     if (next === undefined) return undefined;
-    await backend.write(collection, next, { ...(opts || {}), from: rows });
+    await backend.write(collection, next, { ...(opts || {}), from: rows, by });
     return next;
-  });
+  }, opts && opts.by);
 }
 
 /**
@@ -556,9 +704,16 @@ async function absorbThisDevice() {
     const impl = remoteImpl;
     if (!impl) return;                       // local mode: nothing to upload into
     const { mergeRows } = await import('./firebase-backend.js');
+    const me = accountNow();
+    // 🚨 2026-12-31: what waits here for another account is not this person's.
+    const others = [STRANDED_KEY, ...parkedKeys()].map((k) => [k, readJSON(k)])
+      .filter(([k, f]) => f && ((f.uid && f.uid !== me) || k.startsWith(STRANDED_KEY + ':unsure:')))
+      .map(([, f]) => f.ids || {});
     for (const c of COLLECTIONS) {
-      const local = await LocalBackend.read(c);
+      const theirs = new Set(others.flatMap((ids) => ids[c] || []));
+      const local = (await LocalBackend.read(c)).filter((r) => !(r && theirs.has(r.id)));
       if (!local.length) continue;
+      stillAccount(me);
       // Settings is a single row and not worth fighting over — an existing
       // cloud preference wins, because it reflects a device already signed in.
       // ⚠️ So an existing cloud row is LEFT ALONE, not written back (2026-09-27):
@@ -572,6 +727,7 @@ async function absorbThisDevice() {
         continue;
       }
       const remote = await impl.read(c);
+      stillAccount(me);
       await impl.write(c, mergeRows(remote, local));
     }
     // The rows just changed underneath every getter, and the sign-up that
@@ -616,6 +772,10 @@ const backend = {
      * it resolves, and it can only know that if the generation has already
      * moved. See writeGeneration. */
     bumpGeneration(collection);
+    const epoch = cacheEpoch;
+    // `by` = the account this was asked for in (see inQueue).
+    let by;
+    if (opts && 'by' in opts) { const { by: b, ...rest } = opts; by = b; opts = rest; }
     // `from` = the rows this caller read before changing them. The backend is
     // told which ids to delete; it never works that out for itself (2026-10-17).
     if (opts && Array.isArray(opts.from)) {
@@ -628,6 +788,7 @@ const backend = {
     // Offline, every changed row carries a fresh updatedAt, or it ties with the
     // cloud copy on reconnect and loses (wave 4).
     if (stranded) rows = stampChanged(before, rows);
+    stillAccount(by);
     const okay = await impl.write(collection, rows, opts);
     // Meant for the cloud but landed on this device: carry it up on the next
     // connection (R-1b, absorbStrandedWrites). Only after the write succeeded.
@@ -644,8 +805,11 @@ const backend = {
     // guessing — it is recording. Set AFTER the await: a write that threw has
     // changed nothing, and caching what we hoped to store would be a lie the
     // rest of the session reads back as fact.
-    readCache.set(collection, (rows || []).slice());
-    lastRead.set(collection, Date.now());
+    // Not if the cache changed hands meanwhile: these are the last account's rows.
+    if (epoch === cacheEpoch) {
+      readCache.set(collection, (rows || []).slice());
+      lastRead.set(collection, Date.now());
+    }
     // Fire-and-forget: keep the rolling cloud backup fresh. Never awaited and
     // never allowed to fail a save — a backup is worthless if taking it can
     // cost somebody the workout they just recorded.
@@ -1253,24 +1417,24 @@ export function pickBenchmarkSet(sets, fields, opts) {
   return { ...best };
 }
 
-async function dropSessionBenchmarks(sessionId) {
+async function dropSessionBenchmarks(sessionId, by) {
   // ⚠️ `wholesale`: every benchmark can come from one session, so deleting that
   // session legitimately empties the collection. The filter ran over rows read
   // in this same call, which is the invariant the zero-guard exists to protect.
   await rmw('benchmarks', (rows) => {
     const kept = rows.filter((r) => r.sourceSessionId !== sessionId);
     return kept.length !== rows.length ? kept : undefined;
-  }, { wholesale: true });
+  }, { wholesale: true, by });
 }
 
-async function syncSessionBenchmarks(session) {
+async function syncSessionBenchmarks(session, asked) {
   // Read through the cache BEFORE taking the queue: these are not the
   // collection being written, and a getter inside a queued job could wait on
   // a queue of its own.
   const [exMap, bodyWeights] = session.isBenchmark
     ? await Promise.all([store.getExerciseMap(), store.getBodyWeights()])
     : [null, null];
-  return inQueue(['benchmarks'], async () => {
+  return inQueue(['benchmarks'], async (by) => {
   const rows = await backend.read('benchmarks');
   const kept = rows.filter((r) => r.sourceSessionId !== session.id);
 
@@ -1317,9 +1481,9 @@ async function syncSessionBenchmarks(session) {
     // ⚠️ `wholesale` for the same reason dropSessionBenchmarks gives: re-saving
     // the session every benchmark came from, with its flag now off, produces a
     // legitimately empty list from rows read in this same call.
-    await backend.write('benchmarks', [...kept, ...made], { wholesale: true, from: rows });
+    await backend.write('benchmarks', [...kept, ...made], { wholesale: true, from: rows, by });
   }
-  });
+  }, asked);
 }
 
 // A SYSTEM is a named group of workouts — a programme. "Push Pull Legs" holding
@@ -1665,7 +1829,7 @@ export const store = {
       // Rewriting a whole collection from a cached copy is how a change made
       // somewhere else gets erased. Queued with every other systems/workouts
       // mutation (2026-10-17).
-      return inQueue(['systems', 'workouts'], async () => {
+      return inQueue(['systems', 'workouts'], async (by) => {
       const [freshSystems, freshWorkouts] = await Promise.all([
         backend.read('systems'), backend.read('workouts'),
       ]);
@@ -1679,7 +1843,7 @@ export const store = {
         const now = new Date().toISOString();
         home = { id: uid('sys'), name: DEFAULT_SYSTEM_NAME, notes: '', createdAt: now, updatedAt: now };
         systemsRows.push(home);
-        await backend.write('systems', systemsRows);
+        await backend.write('systems', systemsRows, { by });
       }
 
       /* 🚨 RE-READ IMMEDIATELY BEFORE THE WRITE, 2026-09-27 — this used to
@@ -1706,7 +1870,7 @@ export const store = {
       const orphans = workoutsRows.filter((w) => !w.systemId);
       if (!orphans.length) return systemsRows.map(normalizeSystem);
       for (const w of orphans) w.systemId = home.id;
-      await backend.write('workouts', workoutsRows);
+      await backend.write('workouts', workoutsRows, { by });
       return systemsRows.map(normalizeSystem);
       });
     })();
@@ -1810,7 +1974,7 @@ export const store = {
   // touched: history is a record of what happened and does not become untrue
   // because the plan behind it was thrown away.
   async deleteSystem(id) {
-    await inQueue(['systems', 'workouts'], async () => {
+    await inQueue(['systems', 'workouts'], async (by) => {
       const [systems, workouts] = await Promise.all([
         backend.read('systems'), backend.read('workouts'),
       ]);
@@ -1818,9 +1982,9 @@ export const store = {
       // and the zero-guard would otherwise refuse a flow the user just confirmed
       // on a screen that names what it deletes. The rows really were read first.
       await backend.write('workouts', workouts.filter((w) => w.systemId !== id),
-        { wholesale: true, from: workouts });
+        { wholesale: true, from: workouts, by });
       await backend.write('systems', systems.filter((r) => r.id !== id),
-        { wholesale: true, from: systems });
+        { wholesale: true, from: systems, by });
     });
 
     /* ⚠️ The current-system pointer goes with it. currentSystem() tolerates a
@@ -2171,12 +2335,12 @@ export const store = {
    * that lived in this one.
    */
   async deleteWorkout(id) {
-    return inQueue(['systems', 'workouts'], async () => {
+    return inQueue(['systems', 'workouts'], async (by) => {
     const [rows, systems] = await Promise.all([
       backend.read('workouts'), backend.read('systems'),
     ]);
     const left = rows.filter((r) => r.id !== id);
-    await backend.write('workouts', left, { from: rows });
+    await backend.write('workouts', left, { from: rows, by });
 
     const live = new Set(left.map((r) => r.id));
     let touched = false;
@@ -2187,7 +2351,7 @@ export const store = {
       touched = true;
       return { ...s, schedule, updatedAt: new Date().toISOString() };
     });
-    if (touched) await backend.write('systems', repaired, { from: systems });
+    if (touched) await backend.write('systems', repaired, { from: systems, by });
     });
   },
 
@@ -2210,12 +2374,16 @@ export const store = {
     // another device or in the cloud, and createdAt never moves.
     row.updatedAt = new Date().toISOString();
     if (!row.createdAt) row.createdAt = row.updatedAt;
-    // Queued (2026-10-17): see inQueue() for the workout this used to lose.
-    await rmw('sessions', (rows) => upsert(rows, row));
-    // Benchmarks derived from this session are rebuilt from scratch every save,
-    // so editing the date, changing a set or clearing the flag can never leave a
-    // stale benchmark behind pointing at a day the workout is no longer on.
-    await syncSessionBenchmarks(row);
+    const by = accountNow();
+    savesOpen++;
+    try {
+      // Queued (2026-10-17): see inQueue() for the workout this used to lose.
+      await rmw('sessions', (rows) => upsert(rows, row), { by });
+      // Benchmarks derived from this session are rebuilt from scratch every save,
+      // so editing the date, changing a set or clearing the flag can never leave a
+      // stale benchmark behind pointing at a day the workout is no longer on.
+      await syncSessionBenchmarks(row, by);
+    } finally { savesOpen--; }
     // Friends' copies follow the data — see schedulePublish() for the Autumn
     // incident that made this line exist.
     schedulePublish();
@@ -2230,11 +2398,15 @@ export const store = {
   },
 
   async deleteSession(id) {
-    await rmw('sessions', (rows) => rows.filter((r) => r.id !== id));
-    await dropSessionBenchmarks(id);
-    // Its photo goes with it (2026-09-25). Best-effort: the workout is already
-    // gone, and a photo that failed to delete is unreachable from any card.
-    await this.deletePhoto(id).catch(() => {});
+    const by = accountNow();
+    savesOpen++;
+    try {
+      await rmw('sessions', (rows) => rows.filter((r) => r.id !== id), { by });
+      await dropSessionBenchmarks(id, by);
+      // Its photo goes with it (2026-09-25). Best-effort: the workout is already
+      // gone, and a photo that failed to delete is unreachable from any card.
+      await this.deletePhoto(id).catch(() => {});
+    } finally { savesOpen--; }
     schedulePublish();
   },
 
@@ -2559,12 +2731,12 @@ export const store = {
     // `onboardedAt`, theme/units/leverage toggles), so an overlap is ordinary on
     // Firestore's latency and invisible on LocalBackend's.
     // tests/settings-race.test.mjs holds the reproduction.
-    return inSettingsQueue(async () => {
+    return inSettingsQueue(async (by) => {
       const current = await backend.read('settings').then((r) => r[0] || {});
       // updatedAt (wave 4): lets an offline change be weighed against the
       // cloud row field by field on reconnect (absorbStrandedWrites).
       const next = { ...current, ...patch, id: 'settings', updatedAt: new Date().toISOString() };
-      await backend.write('settings', [next]);
+      await backend.write('settings', [next], { by });
       return next;
     });
   },
@@ -2749,14 +2921,15 @@ export const store = {
     // what stands right now is about to stop existing anywhere. The snapshot
     // makes "I restored the wrong file" recoverable; a failure aborts the
     // restore before a single collection has been touched.
+    const asked = accountNow();   // the account the snapshot is of
     await snapshotBeforeWipe('pre-restore');
     // `replace`: the cloud's whole-list collections otherwise MERGE a write
     // with what other devices saved (R-14); a restore means "exactly this".
-    await inQueue(COLLECTIONS, async () => {
+    await inQueue(COLLECTIONS, async (by) => {
       for (const c of COLLECTIONS) {
-        await backend.write(c, Array.isArray(data[c]) ? data[c] : [], { wholesale: true, replace: true });
+        await backend.write(c, Array.isArray(data[c]) ? data[c] : [], { wholesale: true, replace: true, by });
       }
-    });
+    }, asked);
     // ⚠️ A restored backup is the ONE way old-shape workouts — the ones with no
     // systemId — can come back after the migration has already run and latched
     // itself off. Clearing it makes the next read re-check. The cache is
@@ -2944,7 +3117,9 @@ export const store = {
     const list = (Array.isArray(exercises) ? exercises : [])
       .filter((e) => e && e.exerciseId != null);
     if (!workoutId || !list.length) return null;
+    const by = accountNow();
     const rows = await backend.read('workouts');
+    stillAccount(by);
     const raw = rows.find((r) => r && r.id === workoutId);
     if (!raw) return null;
     const current = normalizeWorkout(raw);
@@ -2976,6 +3151,7 @@ export const store = {
     // Clearing without the safety copy is how a mis-tap becomes permanent;
     // aborting costs a retry. On the local and demo backends this is a no-op —
     // there is no cloud copy to protect.
+    const asked = accountNow();   // the account the snapshot is of
     await snapshotBeforeWipe('pre-clear');
     // No `replace` here (R-14): the snapshot above has just read every
     // collection, so the cloud merge removes exactly the rows it saw. Only a
@@ -2983,12 +3159,12 @@ export const store = {
     // `wiping`: an offline Clear all stays on this device, never carried to
     // the cloud as deletes (no snapshot is possible offline). See backend.write.
     // Queued behind every save in flight (2026-10-17), so none lands after it.
-    await inQueue(COLLECTIONS, async () => {
+    await inQueue(COLLECTIONS, async (by) => {
       wiping = true;
       try {
-        for (const c of COLLECTIONS) await backend.write(c, [], { wholesale: true });
+        for (const c of COLLECTIONS) await backend.write(c, [], { wholesale: true, by });
       } finally { wiping = false; }
-    });
+    }, asked);
     // 🔒 2026-10-17: what friends (or the public) can read goes with it — the
     // published copy is rebuilt from the now-empty account, and the photos go.
     await afterWholesale([]);
@@ -3227,7 +3403,10 @@ export const auth = {
     await absorbThisDevice();
     return out;
   },
-  async signInEmail(email, password) { return requireRemote().signInEmail(email, password); },
+  async signInEmail(email, password) {
+    await atMost(8000, savesSettled());   // a guest's last save lands in the guest account
+    return requireRemote().signInEmail(email, password);
+  },
   async signInGoogle(opts) {
     const res = await requireRemote().signInGoogle(opts);
     if (res && res.status === 'signed-in' && res.created) await absorbThisDevice();
@@ -3237,10 +3416,13 @@ export const auth = {
   async signOut() {
     // 🔒 A delete from a moment ago reaches friends' copies first: this account
     // may never open on this phone again. Not waited on for long (no signal).
+    // And the saves before it, or they would find the account gone.
+    await atMost(8000, savesSettled());
     await atMost(8000, publishNow());
     forgetLastAccount();
     clearReadCache();
-    const out = await requireRemote().signOut();
+    let out;
+    try { out = await requireRemote().signOut(); } finally { if (accountNow() === null) rememberUid(null); }
     // 🆕 2026-11-10 (Waiting si-a, default built): the unfinished workout's
     // draft goes too. On a shared phone the next person must not open the
     // runner on someone else's sets. After the sign-out, so a failed one keeps
@@ -3270,7 +3452,8 @@ export const auth = {
     // Identity FIRST (Google has no password): nothing is removed unless it passes.
     await impl.confirmIdentity(currentPassword);
     await impl.removeDirectory().catch(() => {});
-    const out = await impl.deleteAccount(currentPassword, COLLECTIONS);
+    let out;
+    try { out = await impl.deleteAccount(currentPassword, COLLECTIONS); } finally { if (accountNow() === null) rememberUid(null); }
     // The unfinished workout goes with the account, as on sign-out (2026-12-01).
     try { (await import('./session-draft.js')).clearDraft(); } catch (_) { /* nothing to clear */ }
     return out;
