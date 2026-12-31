@@ -459,3 +459,14 @@ Asked · Decided · Built · Verified how · Open.
   push, live files compared with each commit, WebKit shots of a group workout in the demo.
 - **Open:** offer the stuck workouts back ("These were saved on this phone. Yours?") = Tim's call · new words:
   "Account changed, not saved.", "This workout was saved or discarded in another tab." · real Firestore.
+
+## 2026-12-31 (later) · Those fixes tried in real browsers, and a lighter first visit (builder, branch fitness-light)
+- **Asked:** the manager, on the same words from Tim: whole workouts in a real browser against the emulators,
+  then the published files without code comments, if it stays simple and can be undone in one step.
+- **Built:** three fixes for bad signal (46e39b9, 4353ae3, e8b78cc) · `tools/build-site.mjs` +
+  `.github/workflows/publish.yml` · the browser run kept as `tools/e2e/`. Details: progress.md's first two
+  Status blocks.
+- **Verified how:** each fix seen failing first; eight scenarios in Chromium and WebKit (phone) and Chromium
+  (laptop), the last rounds on the published copy; 113 of 113 suites on source and copy; `rules`, `sync-merge`,
+  `sw-update`; a copy with a file missing or a broken script refuses to publish.
+- **Open:** never on a real iPhone or the live project.

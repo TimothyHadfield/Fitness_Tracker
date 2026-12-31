@@ -1,0 +1,39 @@
+# Publishes https://timothyhadfield.github.io/Fitness_Tracker/ on every push to main:
+# the repo's files with the code comments taken out (tools/build-site.mjs says why).
+#
+# A step that fails publishes nothing and the site that is up stays up.
+#
+# TO GO BACK to publishing the repo as it is, one command (then push any commit):
+#   gh api -X PUT repos/TimothyHadfield/Fitness_Tracker/pages -f build_type=legacy
+name: publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm i --no-save --no-package-lock acorn@8.14.0
+      - run: node tools/build-site.mjs _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          retention-days: 1
+      - id: deploy
+        uses: actions/deploy-pages@v4
