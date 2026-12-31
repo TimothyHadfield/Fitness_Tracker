@@ -1354,13 +1354,9 @@ export async function SessionView(workoutId) {
     return { sessions: guestRowsFor(all, name), source: 'mine', benchmarks: [], bodyWeights: [] };
   }
 
-  // The active person's history, for the exercise swap. A guest's swap must
-  // read the guest's own past sessions, or the swapped-in exercise arrives
-  // wearing the OWNER's numbers — the exact cross-prescription 0e forbids.
-  async function sessionsForActive() {
-    return sessionsForName(state.forName);
-  }
-
+  // One person's history, for the exercise swap. A guest's swap must read the
+  // guest's own past sessions, or the swapped-in exercise arrives wearing the
+  // OWNER's numbers — the exact cross-prescription 0e forbids.
   async function sessionsForName(name) {
     if (name == null) return store.getSessions();
     const { sessions } = await historyForPerson(name);
@@ -1426,12 +1422,27 @@ export async function SessionView(workoutId) {
     set entries(v) { state.entries = v; },
     get index() { return state.index; },
     set index(v) { state.index = v; },
+    get bodyWeight() { return state.bodyWeight; },
     get isActive() { return true; },
   };
 
   function allSlots() {
     return [activeSlot, ...state.others];
   }
+
+  /**
+   * One person's slot, wherever they live RIGHT NOW, or undefined if they left.
+   *
+   * 🚨 AFTER ANY WAIT, LOOK THE PERSON UP AGAIN BY NAME (2026-12-31). `state.entries`
+   * and `activeSlot` mean "whoever is on screen", and a tap on a name — or
+   * Finished handing the turn on — changes that while a friend's history loads.
+   * A swap that wrote to `state.entries` after its wait landed on the other
+   * person and deleted their finished sets.
+   */
+  const slotNamed = (name) => allSlots().find((s) => s.name === name);
+
+  /** Everybody else a change by `name` reaches. Read BEFORE the wait. */
+  const othersThan = (name) => (syncedByDefault() ? allSlots().filter((s) => s.name !== name) : []);
 
   /** The people a structural change should reach right now. */
   function targetSlots() {
@@ -1443,8 +1454,22 @@ export async function SessionView(workoutId) {
     return targetSlots().filter((s) => !s.isActive);
   }
 
-  const stepCountOf = (slot) =>
-    stepsFor(slot.entries.map((e) => ({ sets: e.sets.length, group: e.group }))).length;
+  const walkOf = (slot) => stepsFor(slot.entries.map((e) => ({ sets: e.sets.length, group: e.group })));
+  const stepCountOf = (slot) => walkOf(slot).length;
+
+  /* 🆕 2026-12-29: REMOVING ANOTHER EXERCISE LEAVES YOU WHERE YOU WERE (and a
+   * swap, since 2026-12-31). Held as the entry and its round, because every step
+   * after the changed one is renumbered. */
+  const placeOf = (slot) => {
+    const st = walkOf(slot)[slot.index];
+    return st ? { entry: slot.entries[st.entryIndex], round: st.round } : null;
+  };
+  const stepAt = (slot, place) => {
+    if (!place) return -1;
+    const all = walkOf(slot);
+    const at = all.findIndex((s) => slot.entries[s.entryIndex] === place.entry && s.round === place.round);
+    return at >= 0 ? at : all.findIndex((s) => slot.entries[s.entryIndex] === place.entry);
+  };
 
   /**
    * Put everybody else on the same step.
@@ -1464,13 +1489,20 @@ export async function SessionView(workoutId) {
   /**
    * One entry for `newEx`, built against `name`'s own history.
    *
-   * The per-person half of every shared structural change. `entryFromExercise`
-   * reads the ACTIVE person; this reads whoever is asked for.
+   * The per-person half of every structural change, shared or not. Their body
+   * weight is read before the wait, with their name.
    */
   async function entryFor(name, newEx, shape = {}) {
-    if (name === state.forName) return entryFromExercise(newEx, shape);
+    const slot = slotNamed(name);
+    const bodyWeight = slot && slot.bodyWeight != null ? slot.bodyWeight : null;
     const sessions = await sessionsForName(name);
-    return buildEntry(newEx, shape, sessions, null, name);
+    return buildEntry(newEx, shape, sessions, bodyWeight, name);
+  }
+
+  /** Commit a number still being typed before a late answer redraws the screen. */
+  function commitTyped() {
+    const a = document.activeElement;
+    if (a && a.tagName === 'INPUT' && pane.isConnected && a.closest && a.closest('.screen')) a.blur();
   }
 
   function switchTo(name, renderOpts) {
@@ -1559,6 +1591,8 @@ export async function SessionView(workoutId) {
     // Their own history, so their second session arrives with their own numbers
     // and their own suggestion — not blank, and never the owner's.
     const { sessions, source } = await historyForPerson(name);
+    // Tapped twice while it loaded: they are already in (2026-12-31).
+    if (state.guestNames.some((n) => n.toLowerCase() === name.toLowerCase())) return true;
 
     /* 🚨 THEY JOIN THE WORKOUT AS IT IS NOW, NOT AS THE TEMPLATE WROTE IT —
      * 2026-09-10, and this is the other half of the same instruction. This used
@@ -2175,18 +2209,24 @@ export async function SessionView(workoutId) {
   const personKey = (name) => (name == null ? '' : String(name));
   let ownerSex = null;
   store.getProfile().then((p) => { ownerSex = (p && p.gender) || null; }).catch(() => {});
+  /** Their weigh-in as the runner knows it: one row, dated today. Read with the
+   * name, before any wait — afterwards somebody else may be on screen. */
+  const weighInOf = (name) => {
+    const slot = slotNamed(name);
+    return slot && slot.bodyWeight > 0 ? [{ date: state.date, weight: slot.bodyWeight }] : [];
+  };
   function ratingsFor(name) {
     const key = personKey(name);
+    const bodyWeights = weighInOf(name);
     if (!ratingsByPerson.has(key)) {
       const p = (name == null
         ? muscleRatings()
         : sessionsForName(name).then((sessions) => muscleRatings({
             sessions: sessions || [],
             benchmarks: [],
-            // Their weigh-in as the runner knows it, for a bodyweight lift.
-            // One row, dated today: `bodyWeightOn()` reads the nearest earlier
-            // one, and a guest has no series to read from.
-            bodyWeights: state.bodyWeight > 0 ? [{ date: state.date, weight: state.bodyWeight }] : [],
+            // For a bodyweight lift. `bodyWeightOn()` reads the nearest earlier
+            // row, and a guest has no series to read from.
+            bodyWeights,
           })))
         .then((m) => { ratingsReady.set(key, m || new Map()); return m; })
         .catch(() => { ratingsReady.set(key, new Map()); return null; });
@@ -2215,6 +2255,7 @@ export async function SessionView(workoutId) {
   const historyReady = new Map();
   function ownRowsFor(name) {
     const key = personKey(name);
+    const weighIn = weighInOf(name);
     if (!ownRowsByPerson.has(key)) {
       const p = (name == null
         ? Promise.all([store.getSessions(), store.getBenchmarks(), store.getBodyWeights()])
@@ -2224,7 +2265,7 @@ export async function SessionView(workoutId) {
         : sessionsForName(name).then((sessions) => ({
             sessions: sessions || [],
             benchmarks: [],
-            bodyWeights: state.bodyWeight > 0 ? [{ date: state.date, weight: state.bodyWeight }] : [],
+            bodyWeights: weighIn,
           })))
         .then((rows) => { historyReady.set(key, rows); return rows; })
         .catch(() => {
@@ -3847,11 +3888,6 @@ export async function SessionView(workoutId) {
     return { history, last, suggestion };
   }
 
-  async function readingFor(ex) {
-    // The ACTIVE person's history — a guest's swap reads the guest's own past.
-    return readingFrom(ex, await sessionsForActive(), state.bodyWeight);
-  }
-
   /**
    * Swap the exercise at `index` for another one, FOR THIS SESSION ONLY.
    *
@@ -3893,17 +3929,10 @@ export async function SessionView(workoutId) {
    * for, and (on a swap) the group it is replacing somebody in. An ADDED
    * exercise inherits nothing — it is not in anybody's superset — which is why
    * every field of it is optional here.
-   */
-  async function entryFromExercise(newEx, shape = {}) {
-    return buildEntry(newEx, shape, await sessionsForActive(), state.bodyWeight, state.forName);
-  }
-
-  /**
-   * The body of `entryFromExercise`, over a history handed in.
    *
-   * ⚠️ Separated on 2026-09-10 for the reason `readingFrom` was: a shared add
-   * or swap builds one of these PER PERSON, each against their own sessions.
-   * Every caller still goes through `entryFromExercise` or `entryFor`, so
+   * ⚠️ OVER A HISTORY HANDED IN, since 2026-09-10: a shared add or swap builds
+   * one of these PER PERSON, each against their own sessions.
+   * Every caller goes through `entryFor` (or `addPerson`), so
    * "an exercise that arrives by a different door must not arrive with a
    * different shape" is still true by construction.
    *
@@ -3984,8 +4013,8 @@ export async function SessionView(workoutId) {
     if (!entry) return;
     const ex = exMap.get(entry.exerciseId);
     const onPick = async (picked) => {
-      await swapExercise(index, picked);
-      if (then) then();
+      // Only if it landed and its person is still on screen.
+      if (await swapExercise(index, picked) && then) then();
     };
     if (ex) {
       openSwapPicker({ exMap, current: ex, inSession: state.entries.map((e) => e.exerciseId), onPick });
@@ -4057,10 +4086,11 @@ export async function SessionView(workoutId) {
    * so, changes nothing) once anybody has work on the new lift.
    * The sets the swap set aside are the same objects, never copies, so nothing
    * logged on the kept half since can be written over.
+   * `touched` is `{ slot, at }` each: where the lift sits in that person's list.
    */
-  function swapUndo(index, newEx, touched) {
-    const was = touched.map((slot) => {
-      const e = slot.entries[index];
+  function swapUndo(newEx, touched) {
+    const was = touched.map(({ slot, at }) => {
+      const e = slot.entries[at];
       return {
         name: slot.name, index: slot.index, ids: slot.entries.map((x) => x.exerciseId).join(),
         entry: e, sets: e.sets, active: e.active, group: e.group, setType: e.setType,
@@ -4107,15 +4137,21 @@ export async function SessionView(workoutId) {
     return undo;
   }
 
-  async function swapExercise(index, newEx, { undoable = true } = {}) {
-    const entry = state.entries[index];
-    if (!entry || !newEx) return;
-
-    const forName = state.forName;
-    const fresh = await swapEntryFor(forName, newEx, entry);
-    const undo = swapUndo(index, newEx, [activeSlot, ...otherTargets()
-      .filter((slot) => slot.entries[index] && slot.entries[index].exerciseId === entry.exerciseId)]);
-    undo.landed(forName, fresh);
+  /* 🚨 2026-12-31: EVERYTHING THAT WAITS COMES FIRST, THEN EVERYTHING CHANGES IN
+   * ONE STEP. A friend's history is a network read, and people keep lifting
+   * while it loads: they tap another name, finish a set (which hands the turn on
+   * by itself), reorder, remove. So nothing is written until every replacement
+   * is built, and then each one goes to its own person (by name) and its own
+   * exercise (by identity), wherever those are by then. It used to write to
+   * `state.entries[index]`: whoever was on screen lost their finished sets.
+   *
+   * `forName` is who asked, and need not be on screen. Returns true when it
+   * landed and they still are. */
+  const swapAsk = new WeakMap();   // entry → the newest swap asked of it
+  async function swapExercise(index, newEx, { undoable = true, forName = state.forName } = {}) {
+    const mine = slotNamed(forName);
+    const entry = mine && mine.entries[index];
+    if (!entry || !newEx) return false;
 
     /* 🚨 EVERYBODY ELSE SWAPS TOO (Tim, 2026-09-10), each against their own
      * history and their own recorded sets. ⚠️ ONLY WHERE IT IS THE SAME
@@ -4124,13 +4160,24 @@ export async function SessionView(workoutId) {
      * exercise nobody pointed at. Skipping is the honest answer and the
      * footnote below says who was skipped. */
     const skipped = [];
-    for (const slot of otherTargets()) {
+    const jobs = [{ name: forName, entry }];
+    for (const slot of othersThan(forName)) {
       const theirs = slot.entries[index];
       if (!theirs || theirs.exerciseId !== entry.exerciseId) { skipped.push(slot.name); continue; }
-      const built = await swapEntryFor(slot.name, newEx, theirs);
-      swapIn(slot, index, newEx, built);
-      undo.landed(slot.name, built);
+      jobs.push({ name: slot.name, entry: theirs });
     }
+    const ask = {};
+    for (const job of jobs) swapAsk.set(job.entry, ask);
+    for (const job of jobs) job.fresh = await swapEntryFor(job.name, newEx, job.entry);
+
+    // Still in the workout, still on their list, and no newer swap was picked.
+    const landing = jobs.map((job) => {
+      const slot = slotNamed(job.name);
+      return { ...job, slot, at: slot && swapAsk.get(job.entry) === ask ? slot.entries.indexOf(job.entry) : -1 };
+    }).filter((job) => job.at >= 0);
+    if (!landing.length) return false;
+    commitTyped();
+    const undo = swapUndo(newEx, landing);
     /* ⚠️ ONE TOAST, NOT TWO. `toast()` sends the one already on screen away and
      * replaces it, so a skip notice followed by "Swapped to X" would flash the
      * first for a frame and then hide it — the message nobody reads is the one
@@ -4166,35 +4213,35 @@ export async function SessionView(workoutId) {
      * untouched plan set (see `cleanedEntriesOf()`). A swap still keeps only
      * `locked || touched`: leaving an exercise for another is not doing it.
      * 🔄 2026-09-23: `locked` is now "Finished" (`isDone`), set by the button. */
-    const recorded = entry.sets.filter((s) => isDone(s) || s.touched);
-    if (recorded.length) {
-      entry.sets = recorded;
-      undo.landed(forName, fresh);   // now that its kept half is known
-      entry.active = Math.min(entry.active, recorded.length - 1);
-      entry.activeDrop = null;
-      // ⚠️ The kept half leaves the superset. A group's rounds are walked by
-      // membership, so letting both halves stay in it would put three exercises
-      // in a two-exercise round and desynchronise the walker mid-workout. The
-      // half you are still doing keeps the group; the half you have finished
-      // becomes what it now is — some sets you did.
-      if (entry.group != null) { entry.group = null; entry.setType = null; }
-      state.entries.splice(index + 1, 0, fresh);
-      said(`Swapped to ${newEx.name}`);
-      // ⚠️ `state.index` walks STEPS, not entries, and a split rebuilds the walk
-      // — a superset contributes one step per member per round, so the two
-      // indices are not the same number and adding one to it lands wherever it
-      // happens to land. Find the step that belongs to the new entry instead.
-      // goToStep() saves and renders, so nothing else is needed here.
-      const at = steps().findIndex((s) => s.entryIndex === index + 1);
-      goToStep(at >= 0 ? at : state.index);
-      return;
+    let split = false;
+    for (const { name, slot, at, entry: old, fresh } of landing) {
+      const place = placeOf(slot);
+      // What changed on it during the wait: a set finished since is one fewer
+      // to do, and a superset that lost a member is not one any more.
+      const left = setsLeft(old);
+      if (fresh.sets.length > left) fresh.sets.length = left;
+      fresh.group = old.group;
+      fresh.setType = old.setType;
+      const kept = swapIn(slot, at, newEx, fresh) !== null;
+      undo.landed(name, fresh);
+      if (name === forName) split = kept;
+      // ⚠️ `index` walks STEPS, not entries, and a split rebuilds the walk — so
+      // everybody is put back by the exercise they were on, never by number.
+      // On the swapped one: the new lift, from its first set if it was split off.
+      const to = stepAt(slot, place && place.entry === old
+        ? { entry: fresh, round: kept ? undefined : place.round } : place);
+      if (to >= 0) slot.index = to;
     }
-    // Warm-ups already done ride over to the new lift rather than vanish.
-    if (entry.warmups && entry.warmups.length) fresh.warmups = entry.warmups;
-    state.entries[index] = fresh;
-    saveDraft(state);
-    renderAll();
+    const here = state.forName === forName;
+    if (here && split) {
+      // goToStep() saves and renders, and brings the others along.
+      goToStep(state.index);
+    } else {
+      saveDraft(state);
+      renderAll(here ? undefined : { keepScroll: true });
+    }
     said(`Swapped to ${newEx.name}`);
+    return here;
   }
 
   /**
@@ -4236,21 +4283,6 @@ export async function SessionView(workoutId) {
       for (const e of slot.entries) {
         if (e.group != null && counts.get(e.group) < 2) e.group = null;
       }
-    };
-
-    /* 🆕 2026-12-29: REMOVING ANOTHER EXERCISE LEAVES YOU WHERE YOU WERE. It
-     * always landed on the slot the removed one had. Held as the entry and its
-     * round, because every step after the removed one is renumbered. */
-    const walkOf = (slot) => stepsFor(slot.entries.map((e) => ({ sets: e.sets.length, group: e.group })));
-    const placeOf = (slot) => {
-      const st = walkOf(slot)[slot.index];
-      return st ? { entry: slot.entries[st.entryIndex], round: st.round } : null;
-    };
-    const stepAt = (slot, place) => {
-      if (!place) return -1;
-      const all = walkOf(slot);
-      const at = all.findIndex((s) => slot.entries[s.entryIndex] === place.entry && s.round === place.round);
-      return at >= 0 ? at : all.findIndex((s) => slot.entries[s.entryIndex] === place.entry);
     };
 
     const doRemove = () => {
@@ -4460,16 +4492,19 @@ export async function SessionView(workoutId) {
   async function setEquipmentToday(kind) {
     state.equipmentToday = kind;
     saveDraft(state);
+    // Whose list this is: somebody else may be tapped while it runs.
+    const forName = state.forName;
     const plan = equipmentSwaps(state.entries, exMap, kind, alternativesFor);
     // By entry, not index: a split inserts a row and moves everything after it.
     const targets = plan.map((p) => ({ entry: state.entries[p.index], to: p.to }));
+    const entriesNow = () => (slotNamed(forName) || { entries: [] }).entries;
     for (const t of targets) {
-      const at = state.entries.indexOf(t.entry);
+      const at = entriesNow().indexOf(t.entry);
       // No Undo on these: one toast per lift would only offer the last one back.
-      if (at >= 0) await swapExercise(at, t.to, { undoable: false });
+      if (at >= 0) await swapExercise(at, t.to, { undoable: false, forName });
     }
     renderAll({ keepScroll: true });
-    const left = kind === 'full' ? 0 : state.entries.filter((e) => {
+    const left = kind === 'full' ? 0 : entriesNow().filter((e) => {
       const ex = exMap.get(e.exerciseId);
       return ex && !fitsEquipment(ex, EQUIPMENT_TODAY[kind]) && !(e.sets || []).some((s) => isDone(s) || s.touched);
     }).length;
@@ -4487,6 +4522,7 @@ export async function SessionView(workoutId) {
     });
   }
 
+  const hasLift = (slot, ex) => slot.entries.some((e) => e.exerciseId === ex.id);
   async function addExerciseToday(newEx) {
     if (!newEx) return false;
     // Refused for the same reason the builder refuses it: two entries with one
@@ -4496,24 +4532,36 @@ export async function SessionView(workoutId) {
       toast(`${newEx.name} is already in this workout`);
       return false;
     }
-    const here = entryHere();
 
     /* 🚨 EVERYBODY GETS IT (Tim, 2026-09-10), each built from their OWN
      * history — `entryFor`, never a copy of the one below. ⚠️ Somebody who
      * already has that exercise is skipped rather than given a second copy:
      * two entries with one exercise id in a session is the shape that produced
      * the duplicate-exercise read bug of 2026-08-28, and the active person's
-     * own guard above refuses it for exactly that reason. */
-    for (const slot of otherTargets()) {
-      if (slot.entries.some((e) => e.exerciseId === newEx.id)) continue;
-      slot.entries.push(await entryFor(slot.name, newEx, { addedToday: true }));
+     * own guard above refuses it for exactly that reason.
+     * 🚨 2026-12-31: built first, then added in one step, each by name — the
+     * same rule as `swapExercise`, for the same reason. */
+    const forName = state.forName;
+    const built = [];
+    for (const name of [forName, ...othersThan(forName).map((s) => s.name)]) {
+      if (slotNamed(name) && !hasLift(slotNamed(name), newEx)) {
+        built.push({ name, entry: await entryFor(name, newEx, { addedToday: true }) });
+      }
+    }
+    commitTyped();
+    const here = entryHere();
+    let added = 0;
+    for (const { name, entry } of built) {
+      const slot = slotNamed(name);
+      if (!slot || hasLift(slot, newEx)) continue;
+      slot.entries.push(entry);
+      added += 1;
       const fixed = normalizeGroups(slot.entries.map((e) => ({ group: e.group })));
       slot.entries.forEach((e, i) => { e.group = fixed[i].group == null ? null : fixed[i].group; });
     }
-
-    state.entries.push(await entryFromExercise(newEx, { addedToday: true }));
-    normalizeEntryGroups();
-    repointOn(here, state.entries.length - 1);
+    if (!added) return false;
+    if (state.forName === forName) repointOn(here, state.entries.length - 1);
+    else { saveDraft(state); renderAll({ keepScroll: true }); }
     toast(`Added ${newEx.name} — today only`);
     return true;
   }
