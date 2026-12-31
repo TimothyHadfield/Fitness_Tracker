@@ -36,6 +36,9 @@ first users stop being new).
   from any workout. `js/lookback.js` is pure; the best is `bestLifts()`'s. Reads `ownRowsFor(person on screen)`,
   the rows the captions already hold, so no signal is needed; if they never come it shows the one line the
   workout has. Everybody's sheet is theirs alone.
+- **"New best" as a set is finished:** `bestsOf(entry)` asks `personalBests()` about the finished sets and marks
+  the ones holding a record, so it matches the page after saving. Worked out each time, never in the draft;
+  Edit takes it back. "You" only: the app keeps no bests for others. `toast(…, { through: true })` lets taps by.
 
 **The site is published WITHOUT code comments since 2026-12-31.** Every push to main runs
 `.github/workflows/publish.yml` → `tools/build-site.mjs`: the tracked files, comments removed from js/, css/
@@ -61,10 +64,7 @@ Chromium laptop. Bugs it found, all older than that day's pushes, fixed and live
 - After a deploy the app can reload once while opening instead of showing the bar (`reloadOnceForNewBuild`): meant.
 
 **Code-review fixes 2026-12-31 (six findings, all confirmed by a failing test first):**
-- `slow-answer-1231` (9a3f785): a change that waits for the network belongs to the PERSON who asked, not to
-  whoever is on screen when it lands (swap, add, equipment today, add person).
-- `deleted-stays-gone` (4bea8b1): a delete/edit owes the friends' copy a republish; the debt is a note on the
-  phone per account (`markPublishDue`), paid when the app is hidden, at next start, or before sign-out.
+- `slow-answer-1231`, `deleted-stays-gone` (`markPublishDue`) → `docs/archive/progress-2026-12-31.md`.
 - `right-account` (a898117): `lastCloudUid` is written at EVERY account change, each account has its own
   label for offline work, and `backend.write` refuses if the account moved ("Account changed, not saved.").
   **Workouts already waiting on a phone:** a label naming the account that connects, with no other account

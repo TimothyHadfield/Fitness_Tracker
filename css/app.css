@@ -2025,6 +2025,10 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
 .set-item.is-done .set-num { color: var(--good); }
 .set-item.is-done .set-pick { cursor: default; }
 .set-item.is-done .set-pick:active { opacity: 1; }
+/* 2026-12-31: a finished set that is a new best. */
+.new-best { flex: none; margin: 0; background: transparent; color: var(--good); }
+.new-best[hidden] { display: none; }
+.toast-through { pointer-events: none; }
 
 /* ⚠️ THE OPEN SET'S CONTROLS, INSIDE THE LIST. It is a sibling of its row rather
    than a child, because `.set-del` has to stay a sibling of `.set-pick` (nesting

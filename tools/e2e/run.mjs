@@ -131,6 +131,11 @@ async function doSet(p, weight, reps) {
   await p.locator('.set-list .is-open .set-done-btn').click();
   await sleep(450);
 }
+async function doSetGuide(p, weight, reps) {
+  const boxes = p.locator('.guide input.step-value');
+  await boxes.nth(0).fill(String(weight)); await boxes.nth(1).fill(String(reps));
+  await p.locator('.guide-next').click(); await sleep(700);
+}
 const nextLift = async (p) => { await p.locator('.session-footer .btn.primary:visible, .session-footer button:visible').filter({ hasText: /Next|→/ }).last().click(); await sleep(600); };
 async function toSaveScreen(p) {
   if (!(await button(p, /^Finish workout$/).count())) {       // stopping early: the Exercises sheet
@@ -199,6 +204,96 @@ const scenarios = {
     await go(p, '#/me'); await sleep(1500);
     ok(/1 workout · 4 sets/.test(await text(p)), 'and Profile shows it after a reload'); await shot(p, 'profile');
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways overflow');
+    ok(!ph.errors.length, 'no script errors', ph.errors);
+    await ph.close();
+  },
+
+  /* "Last time" tapped and "New best" said, through whole workouts: alone, then two
+   * people with no signal, then the Auto-guide (2026-12-31). */
+  async best() {
+    const ph = new Phone(); const p = await ph.open();
+    const a = await signUp(p, 'ann'); const id = await makeWorkout(p); await swReady(p);
+    await S(p, async (M, wid) => {
+      const w = (await M.store.getWorkouts()).find((x) => x.id === wid);
+      const all = await M.store.getExercises();
+      const day = (d) => new Date(Date.now() - d * 864e5).toISOString();
+      for (const [d, one, two] of [[4, [100, 5], [55, 8]], [11, [105, 5], [60, 8]], [18, [95, 5], [50, 8]]]) {
+        await M.store.saveSession({
+          workoutId: wid, workoutName: w.name, date: day(d).slice(0, 10), startedAt: day(d), finishedAt: day(d), isBenchmark: false,
+          entries: w.exercises.map((x, i) => ({
+            exerciseId: x.exerciseId, exerciseName: all.find((e) => e.id === x.exerciseId).name,
+            sets: [{ weight: [one, two][i][0], reps: [one, two][i][1] }],
+          })),
+        });
+      }
+    }, id);
+    const marks = () => p.evaluate(() => [...document.querySelectorAll('.set-list .set-item:not(.set-warm):not(.set-drop)')]
+      .map((r, i) => (r.querySelector('.new-best:not([hidden])') ? i + 1 : 0)).filter(Boolean).join());
+    const said = () => p.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.textContent.replace(/\s+/g, ' ')).join(' | '));
+    const sheet = () => p.evaluate(() => [...document.querySelectorAll('.sheet')].map((s) => s.innerText.replace(/\s+/g, ' ')).join(' | '));
+    const pageBests = () => p.evaluate(() => [...document.querySelectorAll('.finish-pr')].map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | '));
+    const peek = async (tag) => {
+      await p.locator('.last-time:visible').first().click(); await p.waitForSelector('.sheet .finish-ex'); await sleep(700);
+      const t = await sheet(); await shot(p, tag);
+      await p.locator('.sheet [aria-label=Close]').last().click(); await sleep(600);
+      return t;
+    };
+
+    // Alone
+    await go(p, '#/session/' + id); await sleep(800); await shot(p, 'runner');
+    const typed = p.locator('.set-list .is-open input.step-value').first();
+    await typed.fill('102.5');
+    let t = await peek('last-time');
+    ok(/Best.*105 lbs × 5.*4 days ago.*100 lbs × 5.*95 lbs × 5/.test(t), '"Last time" shows the best and the sessions before', t);
+    ok(await typed.inputValue() === '102.5' && !JSON.stringify(await draft(p)).includes('"done":true'), 'the number being typed is still there, the set still open', await typed.inputValue());
+    await doSet(p, 110, 5);
+    ok(/^New best · 110 lbs × 5$/.test(await said()) && await marks() === '1', 'a record is said as its set is finished', [await said(), await marks()]); await shot(p, 'new-best');
+    await p.locator('.set-list .set-item.is-done .set-done-btn').first().click(); await sleep(400);
+    ok(await marks() === '', 'Edit takes it back');
+    await doSet(p, 100, 5);
+    ok(await marks() === '', 'corrected to less: gone', await marks());
+    await doSet(p, 107.5, 5); await nextLift(p);
+    await doSet(p, 55, 8); await doSet(p, 60, 8);
+    ok(await marks() === '', 'the same as the best is not a new best', await marks());
+    await toSaveScreen(p); await save(p); await sleep(1500); await shot(p, 'done');
+    ok(/107\.5/.test(await pageBests()) && !/60 lbs/.test(await pageBests()), 'the page after saving names the same set', await pageBests());
+
+    // Two people, no signal
+    await sleep(1500); await go(p, '#/home'); await go(p, '#/session/' + id); await sleep(800);
+    await p.locator('.person-add').click(); await sleep(900);
+    await button(p, /Someone new|new person|Type a name/i).click(); await sleep(500);
+    await p.locator('input[aria-label="Their name"]').fill('Sam'); await button(p, /^Add$/).click(); await sleep(1200);
+    await ph.signalGone();
+    t = await peek('two-last-time');
+    ok(/You · /.test(t) && /107\.5 lbs × 5/.test(t), 'no signal: mine opens, with the workout just saved in it', t);
+    await doSet(p, 112.5, 5);
+    ok(/^You: new best · 112\.5 lbs × 5$/.test(await said()) && await marks() === '', 'my best is said, on a screen that is already Sam’s', [await said(), await marks()]); await shot(p, 'two-new-best');
+    await doSet(p, 80, 5);
+    ok(await marks() === '1' && !/best/i.test(await said()), 'back on mine it is marked; none is claimed for Sam', [await marks(), await said()]); await shot(p, 'two-mine');
+    await doSet(p, 105, 5); await doSet(p, 85, 5); await nextLift(p);
+    for (const [w, r] of [[62.5, 8], [40, 8], [60, 8], [40, 8]]) await doSet(p, w, r);
+    await toSaveScreen(p); await save(p); await sleep(800); await shot(p, 'two-done');
+    ok(/112\.5/.test(await pageBests()) && /62\.5/.test(await pageBests()), 'saved with no signal: the page names the same two', await pageBests());
+
+    // Sam's turn has Sam's own past, still with no signal; then the guide
+    await go(p, '#/home'); await go(p, '#/session/' + id); await sleep(800);
+    await p.locator('.person-add').click(); await sleep(900);
+    await p.locator('.sheet .person-pick button').filter({ hasText: 'Sam' }).first().click(); await sleep(1200);
+    await doSet(p, 100, 5);
+    t = await peek('sam-last-time');
+    ok(/Sam · /.test(t) && /85 lbs × 5/.test(t) && !/112\.5|105 lbs/.test(t), 'on Sam’s turn it is Sam’s, and only Sam’s', t);
+    await doSet(p, 80, 5);
+    await p.locator('.guide-toggle:visible, button:visible').filter({ hasText: /^Auto-guide$/ }).first().click(); await sleep(900);
+    const boxes = p.locator('.guide input.step-value');
+    await boxes.nth(0).fill('115'); await boxes.nth(1).fill('5');
+    await p.locator('.guide-next').click(); await sleep(400); await shot(p, 'guide-new-best');
+    ok(/^You: new best · 115 lbs × 5$/.test(await said()), 'the Auto-guide says it too', await said());
+    await doSetGuide(p, 80, 5); await shot(p, 'guide-mine');
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways overflow');
+    await ph.signalBack();
+    const rows = await until(async () => { const r = await cloudSessions(a.uid); return r.length === 5 ? r : null; }, 90000);
+    ok(rows, 'signal back: both workouts reach the account', (await cloudSessions(a.uid)).length);
+    ok(rows && !/best/i.test(JSON.stringify(rows.map((r) => r.entries))), 'nothing about a best is stored with them');
     ok(!ph.errors.length, 'no script errors', ph.errors);
     await ph.close();
   },

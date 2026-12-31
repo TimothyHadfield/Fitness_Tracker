@@ -8,6 +8,8 @@
  */
 import { bestLifts } from './profile-records.js';
 import { lastSessionDate } from './progression.js';
+import { personalBests } from './personal-bests.js';
+import { allSetsOf } from './set-types.js';
 
 /** How many sessions the sheet lists. */
 export const LOOKBACK_LIMIT = 5;
@@ -53,4 +55,37 @@ export function lookbackOf(rows, opts) {
     sessions: shown.map((s) => ({ date: s.date, name: s.name, sets: s.entries.flatMap((e) => e.sets) })),
     best,
   };
+}
+
+/**
+ * Which of today's finished sets hold a record: `personalBests()` itself, asked
+ * about them the way the page after saving asks about the whole workout, so the
+ * two cannot disagree. A set that a later one beats stops holding it.
+ *
+ * @param {Array} finished `[{ index, sets }]` — each finished set as it would be
+ *   saved (`sets` is that one set, its drops inside it)
+ * @param {object} rows    the person's `{ sessions, benchmarks, bodyWeights }`
+ * @param {object} opts    `{ exerciseId, exMap, date, ownId }`; `ownId` is this
+ *   workout's own id once a save has been tried, so it cannot be its own history
+ * @returns {Map<number, object>} set index → the set or drop that earned it
+ */
+export function bestsAmong(finished, rows, opts) {
+  const { exerciseId, exMap, date, ownId = null } = opts;
+  const held = new Map();
+  const records = personalBests(
+    [{ exerciseId, exerciseName: '', sets: finished.flatMap((f) => f.sets) }],
+    (rows.sessions || []).filter((s) => !ownId || s.id !== ownId),
+    (rows.benchmarks || []).filter((b) => !ownId || b.sourceSessionId !== ownId),
+    exMap, { bodyWeights: rows.bodyWeights || [], date },
+  );
+  const n = (v) => Number(v) || 0;
+  for (const p of records) {
+    for (const f of finished) {
+      const set = allSetsOf(f.sets).find((s) => n(s.weight) === n(p.weight) && n(s.reps) === n(p.reps));
+      if (!set) continue;
+      if (!held.has(f.index)) held.set(f.index, set);
+      break;
+    }
+  }
+  return held;
 }

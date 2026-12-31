@@ -11,7 +11,7 @@ import {
   fmtSet, confirmSheet, fmtDateLong, openSheet, exerciseLabel, goBack, refreshRoute,
   parkScreen, helpDot, fmtTime, friendlyError, oneAtATime, relativeDay,
 } from './ui.js';
-import { lookbackOf } from './lookback.js';
+import { lookbackOf, bestsAmong } from './lookback.js';
 import { alternativesFor } from './exercise-families.js';
 import {
   saveDraft as writeDraft, draftMoved, loadDraft, clearDraft, liveDraft, staleDraft,
@@ -2673,6 +2673,45 @@ export async function SessionView(workoutId) {
     });
   }
 
+  /* 🆕 2026-12-31: "NEW BEST" ON A SET, THE MOMENT IT IS FINISHED. The rule is
+   * `personalBests()`, run on the finished sets as they would be saved, so this
+   * and the page after saving agree. Worked out from the sets every time and
+   * never stored: Edit or a corrected number takes it back by itself. Only for
+   * "You", because the app keeps no bests for anybody else. */
+  const NO_BESTS = new Map();
+  let bestsMemo = null;
+  function bestsOf(entry) {
+    const rows = state.forName == null ? historyReady.get(personKey(null)) : null;
+    if (!rows || !entry.sets.some(isDone)) return NO_BESTS;
+    const key = JSON.stringify([entry.exerciseId, state.date, entry.sets.map((s) => (isDone(s) ? s : 0))]);
+    if (bestsMemo && bestsMemo.key === key && bestsMemo.rows === rows) return bestsMemo.held;
+    let held = NO_BESTS;
+    try {
+      const finished = entry.sets.flatMap((s, index) => {
+        const [e] = isDone(s) ? cleanedEntriesOf([{ ...entry, sets: [s], warmups: [] }]) : [];
+        return e ? [{ index, sets: e.sets }] : [];
+      });
+      held = bestsAmong(finished, rows, {
+        exerciseId: entry.exerciseId, exMap, date: state.date, ownId: state.saveIds && state.saveIds.you,
+      });
+    } catch (_) { /* a best must never cost a set */ }
+    bestsMemo = { key, rows, held };
+    return held;
+  }
+  /** Said once, as set `i` is finished — in a note taps go straight through. */
+  function sayBest(entry, i) {
+    if (state.forName != null) return;
+    const s = entry.sets[i];
+    const say = () => {
+      const set = isDone(s) && entry.sets[i] === s ? bestsOf(entry).get(i) : null;
+      if (!set) return;
+      const ex = exMap.get(entry.exerciseId) || {};
+      const text = fmtSet(set, entry.fields || ex.fields || ['weight', 'reps'], entry.loadType || ex.loadType || null);
+      toast(`${state.guestNames.length ? 'You: new best' : 'New best'} · ${text}`, { through: true });
+    };
+    if (historyReady.has(personKey(null))) say(); else ownRowsFor(null).then(say);
+  }
+
   /** The general warm-up ("Dynamic stretch · …"), once a session: on the
    * first solo lift that gets a ramp. null anywhere else. */
   function stretchWords(entryIndex) {
@@ -2933,13 +2972,13 @@ export async function SessionView(workoutId) {
      * nothing is the fault the inert back buttons taught this project. Edit
      * beside it is the row's one live thing. Nothing on a finished row is
      * registered in `liveRows`, because nothing on it can change. */
-    function setRow({ open, locked, lock, className, num, label, onOpen, onDelete, delLabel, valueText, key }) {
+    function setRow({ open, locked, lock, className, num, label, onOpen, onDelete, delLabel, valueText, key, bestTag = null }) {
       // `data-row` names the row across re-renders, so a tap can keep it still
       // (overhaul I-2 — see `rowAnchor`).
       const dataset = key ? { row: key } : null;
       if (locked) {
         const row = el('div', { class: `${className} is-done`, dataset },
-          el('div', { class: 'set-pick' }, num(), el('span', { class: 'set-vals', text: valueText() })),
+          el('div', { class: 'set-pick' }, num(), el('span', { class: 'set-vals', text: valueText() }), bestTag),
           lockButton(lock),
         );
         return { row, live: null };
@@ -3075,6 +3114,7 @@ export async function SessionView(workoutId) {
       // on it changes; never mid-superset, and a drop set is finished as one.
       if (step.restsAfter) startRest();
       renderProgress();
+      if (!wasDone) sayBest(entry, i);   // before the turn passes to anybody else
       // Finishing the OPEN set moves on to the next unfinished one of this
       // exercise, if any (see the block above `goToStep`) — in a group workout,
       // the NEXT PERSON's (`passTurn`, 2026-09-27); alone in a superset, the
@@ -3101,8 +3141,18 @@ export async function SessionView(workoutId) {
       renderPane({ keepScroll: true });
     }
 
+    /** "New best" shown or hidden in place, on the finished rows. */
+    const bestTags = [];
+    function paintBests() {
+      const held = bestsOf(entry);
+      for (const [i, tag] of bestTags) tag.hidden = !held.has(i);
+    }
+    // Back in a workout, its history is still on its way: marked when it is in.
+    if (state.forName == null && !historyReady.has(personKey(null))) ownRowsFor(null).then(paintBests);
+
     function renderSets() {
       const rows = [];
+      bestTags.length = 0;
       liveRows.length = 0;
       // Closed by a tap on the open row or on the screen behind it. Undefined —
       // every draft written before 2026-08-31, and every entry the runner has
@@ -3150,10 +3200,13 @@ export async function SessionView(workoutId) {
                 });
               },
         };
+        const bestTag = locked ? el('span', { class: 'tag new-best', hidden: true, text: 'New best' }) : null;
+        if (bestTag) bestTags.push([i, bestTag]);
         const { row, live } = setRow({
           open,
           locked,
           lock,
+          bestTag,
           className: 'set-item',
           key: 's' + i,
           num: () => el('span', { class: 'set-num', text: String(i + 1) }),
@@ -3216,6 +3269,7 @@ export async function SessionView(workoutId) {
         });
       });
       setChildren(setList, ...rows);
+      paintBests();
     }
 
     // ⚠️ AN ASSIST MACHINE'S NUMBER IS THE ONE NUMBER IN THIS APP THAT MEANS THE
@@ -6179,6 +6233,7 @@ export async function SessionView(workoutId) {
     swap: openSwapFor,
     addSet: addSetAt,
     typoGate, isTypo, carry: carryChange, offerUndo,
+    bestsOf, sayBest,
     // 🆕 2026-09-27 (overhaul ST-15): the next new workout opens in this view.
     // Written only when it changes, through the settings queue.
     rememberView: (view) => {

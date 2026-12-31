@@ -180,8 +180,6 @@ await group('last', async () => {
 });
 
 /* ---- 2. "New best" when the set is finished ----------------------------- */
-// Not built yet: these run only when asked for (ONLY=best).
-if (!only) { console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); }
 const marks = () => [...app.querySelectorAll('.set-list .set-item:not(.set-warm):not(.set-drop)')]
   .map((r, i) => (r.querySelector('.new-best:not([hidden])') ? i + 1 : null)).filter(Boolean).join();
 const guideMarks = () => [...app.querySelectorAll('.guide .gs-row:not(.is-warm):not(.is-drop)')]
@@ -272,7 +270,7 @@ await group('best', async () => {
   await press(finishBtn(0));
   ok(draft().forName === 'Sam' && marks() === '', `best. two people: it is Sam's turn, with no mark of mine on it (${marks()})`);
   ok(/^You: new best · 250 lbs × 5/.test(toastText().replace(/\s+/g, ' ')), `best. ... and the note says whose it was (${toastText()})`);
-  await fill(260, 5);
+  await fill(100, 8);   // more than Sam has ever done
   document.querySelectorAll('.toast').forEach((n) => n.remove());
   await press(finishBtn(0));
   ok(!/best/i.test(toastText()), 'best. the app keeps no bests for others, so it says none for Sam');
