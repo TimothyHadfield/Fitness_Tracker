@@ -31,13 +31,11 @@ now also against **50 famous lifters** (221 lifts; Seid, Eubank, Togi added 2026
 PWA with deploy notice · a temporary note-to-the-developer inbox (`#/notes`, take it out when the
 first users stop being new).
 
-**Three small additions 2026-12-31 (Tim: "should be the best of every app"; `tests/lookback`):**
-- **"Last time" is a button** (list and Auto-guide): a sheet with the best set, then the last five sessions
-  from any workout, for the person on screen. `js/lookback.js` is pure; the best is `bestLifts()`'s. Reads the
-  rows the captions hold, so no signal is needed. 44px to tap; in the list a button or set below it wins.
+**Three small additions 2026-12-31 (`tests/lookback`):**
+- **"Last time" is a button** in both views: the best set, then the last five sessions
+  (`js/lookback.js`), for the person on screen, no signal needed. 44px to tap; in the list a button or set below wins.
 - **"New best" as a set is finished:** `bestsOf(entry)` asks `personalBests()` about the finished sets and marks
-  the ones holding a record, so it matches the page after saving. Worked out each time, never in the draft;
-  Edit takes it back. "You" only: the app keeps no bests for others. The note lies over the workout's name (`toast` `over`).
+  the ones holding a record, as the page after saving does. Never in the draft. "You" only: no bests are kept for others. The note lies over the workout's name (`toast` `over`).
 - **Ready-made programs filter** (`tests/explore-filter`): days, level, equipment (`presetEquipment`), options from
   the presets themselves. Two in a row = either, rows add up, "Any" level fits all, more gear fits less.
 
