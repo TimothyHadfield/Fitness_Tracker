@@ -1771,10 +1771,11 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
   font: inherit; color: inherit; text-align: left;
 }
 /* 44px to tap, most of it below the line: the exercise's name, a button too, is
-   right above. In the list it stays inside its strip, since buttons and sets pass
-   under that; the empty space below is given to it in views-session.js. */
+   right above. In the list it stops 11px below, clear of "Warm-up" and of the
+   words of a set scrolled under it; from there on only empty space is given to
+   it, in views-session.js. */
 .last-time::after { content: ''; position: absolute; inset: -5px -8px auto; height: 44px; }
-.pane-scroll > .prefill-note .last-time::after { height: auto; bottom: -4px; }
+.pane-scroll > .prefill-note .last-time::after { height: auto; bottom: -11px; }
 .prefill-note .last-time > svg:last-child { color: var(--ink-faint); margin-left: -3px; }
 .last-time:active { opacity: .7; }
 .lookback-sub { margin-left: 8px; font-size: var(--fs-md); font-weight: var(--fw-reg); color: var(--ink-faint); }
