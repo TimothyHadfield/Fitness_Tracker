@@ -470,3 +470,10 @@ Asked · Decided · Built · Verified how · Open.
   (laptop), the last rounds on the published copy; 113 of 113 suites on source and copy; `rules`, `sync-merge`,
   `sw-update`; a copy with a file missing or a broken script refuses to publish.
 - **Open:** never on a real iPhone or the live project.
+
+## 2026-12-31 (later still) · Strength figure, a first test page (builder, branch strength-figure)
+- **Asked:** the manager, on Tim's idea of a 3D figure whose muscles are sized by one-rep max or time away.
+- **Built:** `strength-figure/` (linked from nowhere): both sexes, chest, shoulders, quads, weeks off, size/colour/both.
+- **Decided (builder):** the female chest grows only above the breast · labels "Rank" and "Size" · growth in cm.
+- **Verified how:** 114 plain suites; pictures of both sexes from three sides at 0/50/100 %; WebKit 393 px, Chromium laptop.
+- **Open:** Tim's look at it · a real iPhone · the "normal" body is already very muscular.
