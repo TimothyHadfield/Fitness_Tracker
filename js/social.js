@@ -1468,14 +1468,25 @@ export function groupReactions(rows, myUid) {
  * ⚠️ `publishedAt` is the newest across the owner's existing tier documents,
  * or null when none exists. Null with connections present means "never
  * published at all", which is exactly as stale as stale gets.
+ *
+ * 🔒 2026-12-31: AND EDITS AND DELETES, NOT ONLY NEW WORKOUTS. A workout deleted
+ * or corrected just before the app closed stayed on friends' screens for good.
+ * `publishedIds` is every workout id in the published copies; one the account no
+ * longer holds, or now keeps private, is a reason to rebuild.
  */
-export function needsRepublish({ sessions, publishedAt }) {
+export function needsRepublish({ sessions, publishedAt, publishedIds }) {
   const pub = publishedAt ? Date.parse(publishedAt) : NaN;
   if (!Number.isFinite(pub)) return true;
+  const shareable = new Set();
   for (const s of sessions || []) {
-    const made = Date.parse(s && s.createdAt ? s.createdAt : '');
-    if (Number.isFinite(made) && made > pub) return true;
+    if (!s) continue;
+    if (s.private !== true) shareable.add(s.id);
+    for (const when of [s.createdAt, s.updatedAt]) {
+      const at = Date.parse(when || '');
+      if (Number.isFinite(at) && at > pub) return true;
+    }
   }
+  for (const id of publishedIds || []) if (!shareable.has(id)) return true;
   return false;
 }
 

@@ -3068,6 +3068,16 @@ export async function probeOffline(timeoutMs = 4000) {
   }
 }
 
+/** Wait for `work`, but no longer than `ms`, and never fail because of it. */
+async function atMost(ms, work) {
+  let timer = null;
+  await Promise.race([
+    Promise.resolve(work).catch(() => {}),
+    new Promise((r) => { timer = setTimeout(r, ms); }),
+  ]);
+  clearTimeout(timer);
+}
+
 const LAST_ACCOUNT_KEY = NS + 'lastAccount';
 
 function rememberAccount(user) {
@@ -3225,6 +3235,9 @@ export const auth = {
   },
   async sendPasswordReset(email) { return requireRemote().sendPasswordReset(email); },
   async signOut() {
+    // 🔒 A delete from a moment ago reaches friends' copies first: this account
+    // may never open on this phone again. Not waited on for long (no signal).
+    await atMost(8000, publishNow());
     forgetLastAccount();
     clearReadCache();
     const out = await requireRemote().signOut();
@@ -3344,12 +3357,54 @@ async function socialMod() { return import('./social.js'); }
  */
 let publishTimer = null;
 function schedulePublish() {
+  markPublishDue();
   if (!remoteImpl) return;
   if (publishTimer) return;
   publishTimer = setTimeout(() => {
     publishTimer = null;
     republish().catch(() => {});
   }, 2500);
+  if (!publishOnHide && typeof document !== 'undefined' && document.addEventListener) {
+    publishOnHide = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') publishNow().catch(() => {});
+    });
+  }
+}
+
+/* 🔒 A CHANGE THAT OTHERS HAVE NOT SEEN YET IS WRITTEN DOWN — 2026-12-31 (code
+ * review). The 2.5 s above lives only in memory: delete a workout, close the
+ * app, and friends or the public kept seeing it. So the phone keeps a note per
+ * account until a publish has gone all the way through, and healStalePublish()
+ * acts on it at the next start. `''` is an account not known yet (offline). */
+const PUBLISH_DUE_KEY = NS + 'publishDue';
+let publishOnHide = false;
+
+function readPublishDue() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PUBLISH_DUE_KEY) || 'null');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch (_) { return {}; }
+}
+function writePublishDue(due) {
+  try {
+    if (Object.keys(due).length) localStorage.setItem(PUBLISH_DUE_KEY, JSON.stringify(due));
+    else localStorage.removeItem(PUBLISH_DUE_KEY);
+  } catch (_) { /* storage full: the timer still runs */ }
+}
+function markPublishDue() {
+  if (demo.active() || !wantRemote()) return;
+  let who = '';
+  try { who = (remoteImpl ? remoteImpl.currentUid() : localStorage.getItem(LAST_UID_KEY)) || ''; } catch (_) { who = ''; }
+  writePublishDue({ ...readPublishDue(), [who]: Date.now() + '-' + Math.random().toString(36).slice(2) });
+}
+
+/** Run a waiting publish now instead of when its timer fires. */
+async function publishNow() {
+  if (!publishTimer) return;
+  clearTimeout(publishTimer);
+  publishTimer = null;
+  await republish();
 }
 
 /* ⚠️ THE THREE LEGACY TIER DOCUMENTS — deleted on the first publish after
@@ -3373,6 +3428,14 @@ async function republish() {
   // the demo as unavailable, but that is the polite half; this is the seal.
   if (demo.active()) throw new Error('Social is off while you are in the demo account.');
   const impl = requireRemote();
+  // The notes this publish answers; one written while it runs stays.
+  const due = readPublishDue();
+  // 🔒 Built from one account and written to the same one: a sign-out half-way
+  // must not put these workouts in the next person's public copy.
+  const me = impl.currentUid();
+  const sameAccount = () => {
+    if (impl.currentUid() !== me) throw new Error('Account changed, not shared.');
+  };
   const S = await socialMod();
   const graph = await readGraphFresh(impl);
   const settings = await store.getSettings();
@@ -3452,17 +3515,23 @@ async function republish() {
   // the two orders, this is the one where a half-finished publish leaves LESS
   // visible rather than more: going public, the friends document is stale for a
   // moment; going private, the public copy is gone before anything else changes.
+  sameAccount();
   if (wantPublic) {
     await impl.publishShared(S.PUBLIC, build(S.PUBLIC));
+    sameAccount();
   }
   if (viewers.length) {
     await impl.publishShared(S.FRIENDS, build(S.FRIENDS));
   } else {
     await impl.unpublishShared(S.FRIENDS).catch(() => {});
   }
+  sameAccount();
   if (!wantPublic) {
     await impl.unpublishShared(S.PUBLIC).catch(() => {});
   }
+  const left = readPublishDue();
+  for (const who of ['', me || '']) if (left[who] === due[who]) delete left[who];
+  writePublishDue(left);
 
   // The one-off cleanup of the tier documents. After the flag is set this costs
   // nothing; before it, it is what actually revokes the old grants.
@@ -4472,7 +4541,15 @@ export const social = {
       const wantPublic = S.isPublicAccount(settings.visibility);
       if (!graph.connections.length && !wantPublic) return false;
 
+      // 🔒 2026-12-31: a change whose publish never finished (see markPublishDue).
+      const due = readPublishDue();
+      if (due[impl.currentUid() || ''] || due['']) {
+        await republish();
+        return true;
+      }
+
       let newest = null;
+      const publishedIds = [];
       const present = new Set();
       // 2026-09-16 — see the block below the loop. Set when a document that IS
       // published was written before `connections` existed.
@@ -4494,6 +4571,9 @@ export const social = {
         // deleted on the next publish, and `sharedTiersCleared` below is what
         // makes that publish happen.
         if (S.AUDIENCES.includes(audience) && !Array.isArray(d.connections)) preConnections = true;
+        if (S.AUDIENCES.includes(audience) && Array.isArray(d.activity)) {
+          for (const a of d.activity) if (a && a.id != null) publishedIds.push(a.id);
+        }
         if (S.AUDIENCES.includes(audience)
             && !(d.strength && Array.isArray(d.strength.muscles) && d.strength.muscles.length)) {
           mapless = true;
@@ -4599,7 +4679,7 @@ export const social = {
         }
       }
       const sessions = await store.getSessions();
-      if (!S.needsRepublish({ sessions, publishedAt: newest })) return false;
+      if (!S.needsRepublish({ sessions, publishedAt: newest, publishedIds })) return false;
       await republish();
       return true;
     } catch (_) { return false; }
