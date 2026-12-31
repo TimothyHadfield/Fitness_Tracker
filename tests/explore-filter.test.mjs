@@ -49,12 +49,22 @@ try {
   tap('4 days');
   ok(same(names(), want((p) => p.daysPerWeek === 3 || p.daysPerWeek === 4)), 'two of the same kind: either');
   tap('Dumbbells');
-  ok(same(names(), want((p) => p.daysPerWeek < 5 && presetEquipment(p) === 'Dumbbells')), 'a different kind as well: both must fit');
+  ok(same(names(), want((p) => p.daysPerWeek < 5 && presetEquipment(p) !== 'Full gym')), 'a different kind as well: both must fit');
   tap('Dumbbells'); tap('3 days'); tap('4 days');
   ok(names().length === PRESET_SYSTEMS.length && chips().every((c) => c.getAttribute('aria-pressed') === 'false'), 'tapped again: unlit, and everything is back');
   tap('Beginner');
   ok(same(names(), want((p) => p.level === 'Beginner' || p.level === 'Any')), 'a program for any level fits every level');
   tap('Beginner');
+
+  // What can be done with what is there, not only the programs labelled with it.
+  const need = (...g) => want((p) => g.includes(presetEquipment(p)));
+  tap('Full gym');
+  ok(names().length === PRESET_SYSTEMS.length, `a full gym can do every program (${names().length} of ${PRESET_SYSTEMS.length})`);
+  tap('Full gym'); tap('Dumbbells');
+  ok(same(names(), need('Dumbbells', 'No equipment')), `dumbbells: also the ones that need nothing (${names()})`);
+  tap('Dumbbells'); tap('No equipment');
+  ok(same(names(), need('No equipment')), `no equipment: only those (${names()})`);
+  tap('No equipment');
 
   tap('6 days'); tap('No equipment');
   ok(names().length === 0, 'nothing fits: no rows');

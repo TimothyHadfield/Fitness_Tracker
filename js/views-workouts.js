@@ -2518,8 +2518,11 @@ function exploreFilter(presets, equipOf, rows) {
     ...LEVELS.filter((l) => levels.has(l)).map((l) => ['level', l, l]),
     ...GEAR.filter((g) => gear.has(g)).map((g) => ['gear', g, g]),
   ];
+  // The gear lit is what is THERE: a full gym has dumbbells, and anywhere will do
+  // for a program that needs nothing.
+  const enough = (g) => GEAR.includes(g) && [...exploreLit.gear].some((has) => GEAR.indexOf(has) >= GEAR.indexOf(g));
   const fits = (f) => Object.entries(exploreLit).every(([kind, lit]) => !lit.size || lit.has(f[kind])
-    || (kind === 'level' && f.level === 'Any'));
+    || (kind === 'level' && f.level === 'Any') || (kind === 'gear' && enough(f.gear)));
   const chips = options.map(([kind, value, text]) => ({
     kind, value,
     node: el('button', { type: 'button', class: 'chip', text, onClick: () => {

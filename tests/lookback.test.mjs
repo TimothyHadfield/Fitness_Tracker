@@ -277,5 +277,41 @@ await group('best', async () => {
   ok(draft().forName == null && marks() === '1', `best. back on mine, set 1 carries it (${marks()})`);
 });
 
+/* ---- 3. The note lies over the workout's name, never over a number ------ */
+for (const view of ['list', 'guide']) {
+  await group('note', async () => {
+    await open([BENCH, OHP], { view });
+    const real = window.HTMLElement.prototype.getBoundingClientRect;
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+      return this.tagName === 'H1' ? { top: 14, left: 58, width: 200, height: 25, right: 258, bottom: 39 } : real.call(this);
+    };
+    try {
+      await fill(260, 3);
+      if (view === 'guide') app.querySelector('.guide-next').click(); else finishBtn(0).click();
+      await new Promise((r) => setTimeout(r, 25));
+      const t = document.querySelector('.toast');
+      ok(t && t.classList.contains('toast-over') && t.style.left === '58px' && t.style.maxWidth === '200px' && t.style.bottom === 'auto',
+        `note. ${view}: where it lies (${t && t.getAttribute('style')})`);
+    } finally { window.HTMLElement.prototype.getBoundingClientRect = real; }
+  });
+}
+await group('cut', async () => {
+  // A stray "…" after "Last time": the room its tap area takes under the line
+  // counted as a line that did not fit (393 px, 2026-12-31).
+  await open([BENCH, OHP], { view: 'guide' });
+  const slot = app.querySelector('.guide-note');
+  const real = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    const bottom = this.parentNode === slot ? 21 : 0;
+    return { top: 0, left: 0, right: 0, width: 0, height: bottom, bottom };
+  };
+  Object.defineProperty(slot, 'clientHeight', { value: 21, configurable: true });
+  Object.defineProperty(slot, 'scrollHeight', { value: 33, configurable: true });
+  try {
+    await press(app.querySelectorAll('.guide .gs-row')[1]);
+    ok(!slot.classList.contains('is-cut') && !slot.querySelector('.has-more'), `cut. one line that fits has no … (${slot.className})`);
+  } finally { window.HTMLElement.prototype.getBoundingClientRect = real; }
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -214,15 +214,19 @@ export function attachGuide(ctx) {
     const lines = [...exNote.children];
     exNote.classList.remove('is-cut');
     for (const n of lines) n.classList.remove('is-out', 'has-more');
-    const room = exNote.clientHeight;
-    const cut = room > 0 && exNote.scrollHeight > room + 1;
+    // Measured on the lines, not `scrollHeight`: the tap area around "Last time"
+    // reaches below its line, and that counted as a line cut off (2026-12-31).
+    // The padding is that area's room, not the lines'.
+    const top = exNote.getBoundingClientRect().top;
+    const endOf = (n) => n.getBoundingClientRect().bottom - top;
+    const room = exNote.clientHeight - (parseFloat(window.getComputedStyle(exNote).paddingBottom) || 0);
+    const cut = room > 0 && lines.some((n) => endOf(n) > room + 1);
     exNote.classList.toggle('is-cut', cut);
     if (cut) { exNote.setAttribute('role', 'button'); exNote.tabIndex = 0; }
     else { exNote.removeAttribute('role'); exNote.removeAttribute('tabindex'); return; }
     let last = null;
-    const top = exNote.getBoundingClientRect().top;
     // Placed before any is taken out: a line below one that does not fit does not either.
-    const ends = lines.map((n) => n.getBoundingClientRect().bottom - top);
+    const ends = lines.map(endOf);
     lines.forEach((n, i) => {
       if (i > 0 && ends[i] > room + 1) n.classList.add('is-out');
       else if (!n.hasAttribute('aria-hidden')) last = n;

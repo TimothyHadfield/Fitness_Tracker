@@ -1770,7 +1770,9 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
   position: relative; display: flex; align-items: center; gap: 6px; min-width: 0;
   font: inherit; color: inherit; text-align: left;
 }
-.last-time::after { content: ''; position: absolute; inset: -12px -8px; }
+/* 44px to tap, most of it below the line: the exercise's name, a button too, is
+   right above. */
+.last-time::after { content: ''; position: absolute; inset: -5px -8px auto; height: 44px; }
 .prefill-note .last-time > svg:last-child { color: var(--ink-faint); margin-left: -3px; }
 .last-time:active { opacity: .7; }
 .lookback-sub { margin-left: 8px; font-size: var(--fs-md); font-weight: var(--fw-reg); color: var(--ink-faint); }
@@ -2029,6 +2031,11 @@ input.session-date:has(+ .save-date-text) { font-size: 16px; }
 .new-best { flex: none; margin: 0; background: transparent; color: var(--good); }
 .new-best[hidden] { display: none; }
 .toast-through { pointer-events: none; }
+/* Laid over the workout's name, one line tall (js/ui.js sets the place). */
+.toast.toast-over, .toast-x.toast-over-x {
+  margin: 0; padding: 4px 10px; font-size: var(--fs-md); line-height: 17px;
+  white-space: nowrap; overflow: hidden;
+}
 
 /* ⚠️ THE OPEN SET'S CONTROLS, INSIDE THE LIST. It is a sibling of its row rather
    than a child, because `.set-del` has to stay a sibling of `.set-pick` (nesting
@@ -7853,8 +7860,12 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
   flex: 0 1 auto; min-height: 20px; overflow-y: auto; overflow-x: hidden;
   display: flex; flex-direction: column; gap: 4px; margin-top: 2px;
 }
+/* The slot clips, and it clipped the tap area of "Last time" to the line itself.
+   Padding gives it room and the same margin takes it back: nothing moves. */
+.guide-body > .guide-note:has(> .prefill-note) { min-height: 45px; padding: 5px 0 20px; margin: -3px 0 -20px; }
 /* Room for "Last time" and a line of the coach's note (2026-12-29). */
 .guide-body > .guide-note:has(> .note-card) { min-height: 44px; }
+.guide-body > .guide-note:has(> .prefill-note):has(> .note-card) { min-height: 69px; }
 .guide-note .note-card { flex-direction: row; gap: 6px; }
 /* No room for every line (`fitNote()` in guide-mode.js): whole lines only, the
    note on one with …, and a tap reads all of it in the ? box (2026-12-29). */
@@ -7862,6 +7873,8 @@ h1, h2, h3, .empty-title, .section-head, .help-pop-title, .feed-title { text-wra
 .guide-note.is-cut > .is-out { display: none; }
 .guide-note.is-cut > .note-card > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .guide-note.is-cut > .has-more::after { content: '…'; }
+/* A cut note opens itself, so its line is not under the tap area of "Last time". */
+.guide-note.is-cut > .note-card { position: relative; z-index: 1; }
 .guide-note-all { display: flex; flex-direction: column; gap: 7px; }
 .guide-note[hidden] { display: none; }
 .guide-note > * { flex: none; }

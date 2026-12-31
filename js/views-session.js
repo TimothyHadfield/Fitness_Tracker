@@ -2707,7 +2707,10 @@ export async function SessionView(workoutId) {
       if (!set) return;
       const ex = exMap.get(entry.exerciseId) || {};
       const text = fmtSet(set, entry.fields || ex.fields || ['weight', 'reps'], entry.loadType || ex.loadType || null);
-      toast(`${state.guestNames.length ? 'You: new best' : 'New best'} · ${text}`, { through: true });
+      // Over the workout's name: the one line of the runner, in both views, with
+      // no number on it and nothing to tap (Tim's reading comes first).
+      const words = state.guestNames.length ? 'You: new best' : 'New best';
+      toast(`${words} · ${text}`, { through: true, short: words, over: runnerScreen && runnerScreen.querySelector('.topbar h1') });
     };
     if (historyReady.has(personKey(null))) say(); else ownRowsFor(null).then(say);
   }

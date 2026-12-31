@@ -863,9 +863,11 @@ let toastTimer = null;
  *   toast(friendlyError(err), { error: true })              stays 6 s, role=alert
  *   toast('Set 3 deleted', { action: { label: 'Undo', run } })  5 s, one button
  *   toast('New best', { through: true })                    a tap lands on what is under it
+ *   { over: node, short: 'fewer words' }   laid over `node` (a title) instead of the
+ *                                          bottom, never wider; `short` if it does not fit
  */
 export function toast(message, opts = {}) {
-  const { error = false, action = null, through = false } = opts || {};
+  const { error = false, action = null, through = false, over = null, short = '' } = opts || {};
   // ⚠️ The one already on screen LEAVES rather than vanishing under the new
   // one — two toasts in a row is a queue, and a queue that teleports reads as
   // a flicker.
@@ -892,6 +894,19 @@ export function toast(message, opts = {}) {
     t.textContent = message;
   }
   document.body.append(t);
+  const at = over && over.isConnected ? over.getBoundingClientRect() : null;
+  if (at && at.width) {
+    t.classList.add('toast-over');
+    // At least as wide as the words it covers, so none of them stick out.
+    const words = document.createRange();
+    words.selectNodeContents(over);
+    const covered = words.getBoundingClientRect ? Math.min(words.getBoundingClientRect().width, at.width) : 0;
+    Object.assign(t.style, {
+      left: `${at.left}px`, right: 'auto', bottom: 'auto', maxWidth: `${at.width}px`, minWidth: `${covered}px`,
+    });
+    if (short && t.scrollWidth > t.clientWidth) t.textContent = short;
+    t.style.top = `${at.top + (at.height - t.offsetHeight) / 2}px`;
+  }
   if (!error) announce(hasAction ? `${message}. ${action.label} available.` : message);
   const ms = error ? TOAST_ERROR_MS : hasAction ? TOAST_ACTION_MS : TOAST_MS;
   clearTimeout(toastTimer);
@@ -902,7 +917,8 @@ export function toast(message, opts = {}) {
    * While a finger is on it, it stays. */
   t.classList.add('s2-live');
   springTransform(t, { y: 0, opacity: 1, scale: 1 }, SURFACE_SPRINGS.toast,
-    { from: { y: 28, opacity: 0, scale: 0.96 } });
+    // Over a title it comes down onto it: from below it would cross what is under.
+    { from: { y: t.classList.contains('toast-over') ? -14 : 28, opacity: 0, scale: 0.96 } });
   const arm = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => dismissToast(t), ms); };
   arm();
 
@@ -955,7 +971,7 @@ function dismissToast(t, dir = null, v = {}, from = null) {
   const to = dir === 'left' ? { x: -W, opacity: 0 }
     : dir === 'right' ? { x: W, opacity: 0 }
       : dir === 'down' ? { y: 90, opacity: 0 }
-        : { y: 14, opacity: 0, scale: 0.97 };
+        : { y: t.classList.contains('toast-over-x') ? -14 : 14, opacity: 0, scale: 0.97 };
   const ctl = springTransform(t, to, 'snap', { velocity: { x: v.x || 0, y: v.y || 0 }, ...(from ? { from } : {}) });
   ctl.done.then(() => t.remove());
   // Backstop: a spring whose frames never come (a hidden tab) still ends it.
