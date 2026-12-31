@@ -34,7 +34,8 @@ first users stop being new).
 **The site is published WITHOUT code comments since 2026-12-31.** Every push to main runs
 `.github/workflows/publish.yml` → `tools/build-site.mjs`: the tracked files, comments removed from js/, css/
 and sw.js, nothing renamed or reordered. It checks every script token by token and that every precached file
-is there; a failed step publishes nothing and the old site stays up. Source here stays commented.
+is there; a failed step publishes nothing and the old site stays up. Source here stays commented. First visit
+(104 precached files, live, gzip): 2,249 → 1,265 KB; code alone 1,587 → 604 KB.
 - **To go back, one command, then push any commit:**
   `gh api -X PUT repos/TimothyHadfield/Fitness_Tracker/pages -f build_type=legacy`
 - **A live file no longer equals the repo's:** compare with a build:
@@ -295,12 +296,10 @@ caption (their bodyweight isn't on this phone).
 - **The rules emulator dies silently on the Oracle JDK** → `JAVA_HOME` = Temurin 21 (§0.9).
 - **`render`'s "the exercise line chart draws an SVG" + "gridlines" failed once in four runs
   (2026-09-23)** — a settle-timing flake; rerun before believing it.
-- **Git worktrees fail under OneDrive** (leftovers in `.claude/worktrees/`, untracked; leave them).
-  Parallel builders share the main checkout on disjoint files instead.
 - **`tests/sw-update.test.mjs` is flaky on this machine**; don't report it as reliably passing or
   weaken it. It and `rules` are not in the 25-suite total.
-- **`git worktree add` fails under OneDrive** ("Could not reset index file") → work in the main
-  checkout, one change per commit; builder agents can't get worktrees here.
+- **Git worktrees fail under OneDrive** → put them in `C:/Users/timha/AppData/Local/Temp/claude/wt/` with
+  `-c core.autocrlf=false` (works, 2026-12-31).
 - **Git Bash rewrites a bare `"#/route"` argument into a Windows path** (`#C:/Program Files/Git/...`)
   → pass `"index.html#/route"`. **A no-demo screenshot signs in anonymously to the LIVE project**
   unless gstatic/googleapis are blocked in the browser (happened 2026-09-24).
