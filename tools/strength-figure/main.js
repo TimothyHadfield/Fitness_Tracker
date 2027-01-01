@@ -27,7 +27,7 @@ void paintMuscles(inout vec3 base, float picture) {
   float rest = 1.0 - w.r - w.g - w.b;
   bool leg = vWhere.y > 0.5, side = vWhere.x > 0.5;
   // A small body has shallow muscles: its picture is flatter.
-  picture = mix(0.66, picture, 0.3 + 0.7 * crisp) * (gl_FrontFacing ? 1.0 : 0.45);
+  picture = mix(0.66, picture, 0.3 + 0.7 * crisp) * (gl_FrontFacing ? 1.0 : 0.85);
   base = vec3(0.60, 0.67, 0.75) * picture;
   float chest = leg || side ? 0.0 : w.r + w.g;
   float shoulder = leg ? 0.0 : w.b + (side ? w.r + w.g : 0.0);

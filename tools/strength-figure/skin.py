@@ -135,7 +135,7 @@ def normals(P, T):
     return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
 
-def soften(x, P, T, use, reach=.04):
+def soften(x, P, T, use, reach=.055):
     """Averages over a few centimetres of skin, however close together its points are."""
     size = np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
     area = np.bincount(T.ravel(), np.repeat(size, 3), len(P)) * use
