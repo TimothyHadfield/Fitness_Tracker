@@ -12,7 +12,8 @@ across (to the right as seen) and height above the floor. The other side is mirr
 import numpy as np
 from PIL import Image
 from scipy.sparse import coo_matrix, diags
-from scipy.sparse.csgraph import dijkstra
+from scipy.sparse.csgraph import connected_components, dijkstra
+from scipy.spatial import cKDTree
 
 SECTIONS = ['chest.upper', 'chest.lower', 'shoulders.front', 'shoulders.side', 'shoulders.rear',
             'quads.rectus', 'quads.outer', 'quads.inner']
@@ -23,7 +24,7 @@ STROKES = {
         2: [(0, (15.5, 145), (20, 140), (23, 136.5)), (90, (-1, 145), (-.5, 138))],
         3: [(90, (5, 147), (5, 135))],
         4: [(90, (11.5, 146), (11, 139)), (180, (-23, 142), (-17, 145))],
-        5: [(0, (10, 84), (11.5, 75), (12.7, 68)), (0, (15, 88), (15.5, 80), (14.5, 70)), (0, (12.7, 92), (13, 88))],
+        5: [(0, (10, 84), (11.5, 75), (12.7, 68)), (0, (15, 88), (15.5, 80), (14.5, 70)), (0, (12.7, 92), (13, 88)), (0, (14.6, 90), (16.6, 83))],
         6: [(0, (19.5, 82), (20, 72), (16.5, 63)), (45, (10.5, 87), (10, 82), (9, 70), (9, 63)), (90, (-3, 70), (-2, 65))],
         7: [(0, (8, 73), (7.5, 64), (7.8, 58.5))],
         8: [(0, (22, 133), (25, 125)), (0, (0, 145), (0, 128)), (0, (3, 148.6), (12, 149), (17, 149.3)), (0, (3, 127), (8, 125)),
@@ -32,7 +33,8 @@ STROKES = {
             (0, (10, 93), (6, 82), (4.7, 76)), (0, (8, 85), (6.8, 79)), (0, (3, 83), (2.5, 78)), (0, (6, 92), (5, 88)), (0, (15.5, 96), (17, 93)),
             (45, (11.5, 96), (11.3, 93)), (45, (17, 84), (17, 75)), (90, (3, 82), (2, 75)), (90, (2, 64), (3, 60)), (90, (7, 76), (7, 64)),
             (0, (12.5, 57), (12.5, 53)), (0, (12.8, 62.3), (12.8, 61)), (180, (-10, 80), (-10, 62)), (180, (-4.5, 78), (-5, 62)),
-            (0, (8, 153), (13, 151)), (90, (3, 152), (6, 151.5))],
+            (0, (8, 153), (13, 151)), (90, (3, 152), (6, 151.5)),
+            (180, (-6, 93), (-10, 86)), (180, (-10, 101), (-5, 106)), (90, (9, 93), (9, 87)), (90, (4, 104), (2, 97))],
     },
     'female': {
         0: [(0, (4, 137), (9, 135.5), (12.5, 133.8)), (0, (3, 133), (8, 132.5), (11.5, 132.2))],
@@ -48,7 +50,8 @@ STROKES = {
             (0, (9, 90), (5.6, 80), (4.6, 77)), (0, (3, 80), (2, 76)), (0, (5, 88), (4.5, 86)), (0, (14, 94), (16, 91)),
             (45, (12, 88), (14.3, 80)), (45, (16, 87), (15.7, 80)), (90, (4, 83), (2.5, 77)), (90, (5, 72), (4.5, 64)), (90, (2.3, 58), (2.5, 54)),
             (0, (9, 55), (9, 51)), (0, (10, 62.5), (9.8, 60.5)), (180, (-9, 75), (-9, 60)), (180, (-4, 75), (-4.5, 60)),
-            (0, (7, 144), (11, 142.5))],
+            (0, (7, 144), (11, 142.5)),
+            (180, (-6, 90), (-10, 84)), (180, (-10, 98), (-5, 103)), (90, (9, 90), (9, 84)), (180, (-7, 131), (-8.3, 128.6))],
     },
 }
 # Across and height in centimetres, seen from the front.
@@ -146,8 +149,19 @@ def sections(body, picture):
         m = d < best
         best[m], label[m] = d[m], k
     # Straighten the borders where there is no groove to follow.
-    share = fine.even(np.eye(REST + 1)[label], 14)
-    label = share.argmax(1)
+    label = fine.even(np.eye(REST + 1)[label], 20).argmax(1)
+    # Both halves get the borders of one half, so left and right always match.
+    other = fine.P[:, 0] < 0
+    label[other] = label[~other][cKDTree(fine.P[~other]).query(fine.P[other] * [-1, 1, 1])[1]]
+    # A muscle is one piece per side: loose specks go.
+    same = fine.edges[label[fine.edges[:, 0]] == label[fine.edges[:, 1]]]
+    _, piece = connected_components(coo_matrix((np.ones(len(same)), same.T), (len(label),) * 2), directed=False)
+    for k in range(REST):
+        for half in (other, ~other):
+            mine = (label == k) & half
+            if mine.any():
+                label[mine & (piece != np.bincount(piece[mine]).argmax())] = REST
+    label = fine.even(np.eye(REST + 1)[label], 6).argmax(1)
     x, y = np.abs(fine.P[:, 0]) * 100, fine.P[:, 1] * 100
     chest = label == 0
     line = lambda pts: np.interp(x, *zip(*pts))

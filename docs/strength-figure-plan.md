@@ -14,6 +14,25 @@ Later, not now: the fat slider, or fitting the figure to weight or the last work
 - Body sizes: ANSUR II, the US Army survey (4,082 men, 1,986 women), for the low end and the middle. Trained bodies: the studies in the research notes.
 - Skin look: MakeHuman base mesh (CC0).
 
+## Sizes
+Centimetres round a person of average height (man 175.5, woman 162.6). The low end is somebody slim who never trained; the high end is the top of what drug-free lifters measure, relaxed.
+
+| | Arm | Forearm | Shoulders | Chest | Waist | Hips | Thigh | Calf | Neck |
+|---|---|---|---|---|---|---|---|---|---|
+| Man, low | 28.5 | 25 | 114 | 90 | 76 | 90 | 51.5 | 34 | 35.5 |
+| Man, high | 38.5 | 30.5 | 130 | 110 | 82 | 99 | 64.5 | 40.5 | 41 |
+| Woman, low | 24.5 | 21.5 | 97 | 81 | 67 | 90 | 48.5 | 32.5 | 30.5 |
+| Woman, high | 29.5 | 24 | 104 | 90 | 71 | 95 | 56 | 36 | 32.5 |
+
+- Arm and thigh, high: drug-tested European-level physique athletes, 6 or 7 per group (Hulmi 2025, https://doi.org/10.1055/a-2597-1900): men arm 38.5, thigh 62.8 to 66.6; women arm 29.3 to 30.2, thigh 56 to 57.9.
+- Chest, high, man: drug-tested powerlifters 109.6 (https://pmc.ncbi.nlm.nih.gov/articles/PMC7745913).
+- Forearm and calf, high, man: Brazilian bodybuilders 32.7 and 40.4 to 41, drug status not stated, so the forearm was set lower (https://jssm.org/volume18/iss4/cap/jssm-18-772.pdf).
+- Low end: a little under the average of non-athletes aged 24 to 25: men arm 30.8, thigh 54.8, calf 37, waist 79.7; women 27.1, 52.9, 35.6, 70.6 (https://www.mdpi.com/2075-4663/12/3/69).
+- **Picks, no lifter was measured:** shoulders (anchor: US Army averages 118 and 103, https://tools.openlab.psu.edu/publicData/ANSURII-TR15-007.pdf), the woman's chest, calf and forearm, hips, neck.
+- Which percentile gets which size is a pick too: 5th = low, 99th = high, along the bell curve. The sliders start at 50 (size 41%).
+- Chest, shoulders and quads have their own number. The rest of the body follows their average until it has numbers of its own.
+- The bodies read within about 1 cm on arms and legs. Shoulders, chest and hips read up to 4 cm more, because these figures hold their arms away from the body and the hip line is smoothed.
+
 ## Faults measured in version 1
 - Quads colour covers sartorius and adductors and is cut off at the top.
 - Shoulder colour runs into biceps and triceps.

@@ -80,3 +80,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+
+4. Strength figure (the files in strength-figure/)
+--------------------------------------------------------------------------------
+Muscle bodies: from talktofit-3d-exercises (1, MIT), reshaped for this app.
+
+Skin bodies, skin pictures, hair, eyes and eyebrows: from MakeHuman
+(www.makehumancommunity.org), released under CC0 1.0 (public domain), reshaped for
+this app. MakeHuman does not endorse it.
+
+Muscle borders were checked against BodyParts3D, Copyright The Database Center for
+Life Science, licensed under CC Attribution 4.0 International
+(creativecommons.org/licenses/by/4.0). No BodyParts3D model is included.
+
+three.js (inside figure.js): see 3.

@@ -1,20 +1,30 @@
 // The Strength figure without a screen: the formula, reading a body file, growing the muscles.
-// Used by the page (main.js), the pictures tool (picture.mjs) and tests/strength-figure.test.mjs.
+// Used by the page (main.js) and tests/strength-figure.test.mjs.
 
 /* ---- The formula: size = how strong for someone like you × how recently trained ---- */
 
-// PICKS, not measured facts: where growth starts and where it is full (percentiles).
-export const NORMAL_AT = 5;
-export const FULL_AT = 95;
+// PICKS, not measured facts: who has the smallest and who has the biggest body (percentiles).
+export const SMALLEST_AT = 5;
+export const BIGGEST_AT = 99;
 // From studies: about 3 weeks without training showed no clear loss of size.
 export const WEEKS_KEPT = 3;
 // PICKS, not measured facts: 3 points of the added size a week, and never below half of it.
 export const LOST_PER_WEEK = 0.03;
 export const LEAST_KEPT = 0.5;
 
-/** Percentile (0 to 100) → added size, 0 (the normal figure) to 1 (full). */
+/** How far from the middle of the bell curve a percentile is (Abramowitz and Stegun 26.2.23). */
+function bell(percentile) {
+  const p = Math.min(0.9999, Math.max(0.0001, percentile / 100));
+  const t = Math.sqrt(-2 * Math.log(Math.min(p, 1 - p)));
+  const z = t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t ** 3);
+  return p < 0.5 ? -z : z;
+}
+
+/** Percentile (0 to 100) → added size, 0 (the smallest body) to 1 (the biggest).
+ *  Most people are near the middle, so size follows the bell curve: the last few places add the most. */
 export function strengthPart(percentile) {
-  return Math.min(1, Math.max(0, (percentile - NORMAL_AT) / (FULL_AT - NORMAL_AT)));
+  const low = bell(SMALLEST_AT);
+  return Math.min(1, Math.max(0, (bell(percentile) - low) / (bell(BIGGEST_AT) - low)));
 }
 
 /** Weeks since the last training → the share of the added size that is left. */
@@ -22,7 +32,7 @@ export function timePart(weeksOff) {
   return Math.max(LEAST_KEPT, 1 - LOST_PER_WEEK * Math.max(0, weeksOff - WEEKS_KEPT));
 }
 
-/** The one number per muscle: 0 = the normal figure, never smaller; 1 = full size. */
+/** The one number per muscle: 0 = someone who never trained, 1 = the top of what drug-free lifters measure. */
 export function muscleSize(percentile, weeksOff) {
   return strengthPart(percentile) * timePart(weeksOff);
 }
@@ -58,12 +68,11 @@ export function readBody(buffer) {
   const n = head.points;
   const rest = new Float32Array(3 * n);
   const way = new Float32Array(3 * n);
-  const signed = new Int8Array(part.way.buffer, part.way.byteOffset, part.way.length);
   for (let k = 0; k < 3; k++) {
-    const q = steps(part.points, n, k);
+    const q = steps(part.points, n, k), d = steps(part.way, n, k);
     for (let i = 0; i < n; i++) {
       rest[3 * i + k] = head.low[k] + q[i] * head.step;
-      way[3 * i + k] = signed[k * n + i] / 127;
+      way[3 * i + k] = d[i] * head.step;
     }
   }
   const uv = new Uint16Array(2 * head.drawn);
@@ -74,22 +83,24 @@ export function readBody(buffer) {
   const faces = behind(part.faces, 3 * head.faces);
   const weld = behind(part.weld, head.drawn);
   return {
-    muscles: head.muscles, full: head.full, rest, way, uv, faces, weld,
-    amount: head.muscles.map((_, i) => part.amount.subarray(i * n, (i + 1) * n)),
-    paint: head.muscles.map((_, i) => part.paint.subarray(i * n, (i + 1) * n)),
+    muscles: head.muscles, solid: head.body, girths: head.girths, joints: head.joints, rest, way, uv, faces, weld,
+    share: head.muscles.map((_, i) => part.share.subarray(i * n, (i + 1) * n)),
+    arm: part.arm,
     triangles: faces.map((i) => weld[i]),
     points: rest.slice(),
     normals: new Float32Array(3 * n),
   };
 }
 
-/** Pushes the skin out: `sizes` has one number per muscle, 0 to 1. Fills points and normals. */
+/** Between the smallest and the biggest body: `sizes` has one number per muscle, 0 to 1. The rest of the
+ *  body has no number of its own yet and follows their average. Fills points and normals. */
 export function grow(body, sizes) {
-  const { rest, way, points: p, normals: n, amount, full, triangles } = body;
-  const push = sizes.map((s, i) => Math.max(0, s) * full[i] / 255);
+  const { rest, way, points: p, normals: n, share, triangles } = body;
+  const own = sizes.map((s) => Math.min(1, Math.max(0, s)));
+  const average = own.reduce((a, b) => a + b, 0) / own.length;
   for (let i = 0, k = 0; k < p.length; i++, k += 3) {
-    let d = 0;
-    for (let m = 0; m < push.length; m++) d += push[m] * amount[m][i];
+    let d = average;
+    for (let m = 0; m < own.length; m++) d += (own[m] - average) * share[m][i] / 255;
     p[k] = rest[k] + d * way[k];
     p[k + 1] = rest[k + 1] + d * way[k + 1];
     p[k + 2] = rest[k + 2] + d * way[k + 2];

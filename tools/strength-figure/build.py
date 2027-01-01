@@ -1,15 +1,15 @@
-"""Builds the assets of strength-figure/ (the Strength figure test page).
+"""Builds the muscle bodies of strength-figure/ (the Strength figure test page).
 
-    python tools/strength-figure/build.py <scratch folder for raw pictures>
+    python tools/strength-figure/build.py <scratch folder> [male|female]
     then: node tools/strength-figure/bundle.mjs <folder with node_modules/three and esbuild>
 
 Reads the bodies the app already ships (exercise-3d/rigs, exercise-3d/skins) and writes, per sex:
-  <sex>.bin   the skin standing still, without joints, plus how much each muscle moves each point
-  <sex>.webp  the skin picture at 1024 px, one grey channel
-Needs numpy, scipy and Pillow.
+  <sex>.bin        the smallest body, the way to the biggest one, and how much each muscle decides
+  <sex>.webp       the skin picture at 1024 px, one grey channel
+  <sex>-areas.webp which muscle section each spot belongs to (areas.py), three channels
+Sizes come from measured people (sizes.py). Needs numpy, scipy and Pillow.
 
-The bodies are from github.com/cihataykas/talktofit-3d-exercises (MIT). areas() follows that
-project's motions/muscles.py, changed: only three muscles, and split per side.
+The bodies are from github.com/cihataykas/talktofit-3d-exercises (MIT), changed.
 """
 import json, struct, sys
 from pathlib import Path
@@ -17,13 +17,18 @@ import numpy as np
 from PIL import Image
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import dijkstra
+from scipy.ndimage import distance_transform_edt
+import areas
+from sizes import Sizer, NAMES, GIRTHS
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'strength-figure'
 MUSCLES = ['chest', 'shoulders', 'quads']
-# Full growth in metres at the middle of the muscle, per sex. PICKS, by eye, not measured.
-FULL = {'male': dict(chest=.034,shoulders=.034, quads=.040),
-        'female': dict(chest=.018, shoulders=.025, quads=.034)}
+GROUP = {'chest': (0, 1), 'shoulders': (2, 3, 4), 'quads': (5, 6, 7)}   # areas.SECTIONS
+# Sections that touch are in different channels; the height and the `arm` number tell the rest.
+CHANNEL = [0, 1, 2, 0, 1, 0, 1, 2]
+SOFT = {'low': .95, 'high': .25}     # how far the bulges are levelled out
+PICTURE = 1024
 
 
 def smoothstep(t):
@@ -92,104 +97,86 @@ class Body:
             np.add.at(n, t[:, i], c)
         return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
-    def areas(self, normal):
-        """Which points belong to each muscle, from surface anatomy. Heights are shares of body height."""
-        c, f, h = self.rest, self.sex == 'female', self.h
-        W = lambda *names: sum(self.weight[:, self.joints.index(x)] for x in names)
-        u, v, z = np.abs(c[:, 0]) / h, c[:, 1] / h, c[:, 2] / h
-        out = np.sign(c[:, 0])
-        nx, nz = normal[:, 0] * out, normal[:, 2]
-        trunk, thigh = W('chest', 'pelvis') > .5, W('thighL', 'thighR') > .5
-        t, front, lateral = np.zeros(len(c)), np.zeros(len(c)), np.zeros(len(c))
-        for s, k in ((-1, 'L'), (1, 'R')):
-            m = c[:, 0] * s > 0
-            a, d = self.at['shoulder' + k], self.at['elbow' + k] - self.at['shoulder' + k]
-            L = np.linalg.norm(d)
-            d = d / L
-            q = c[m] - a
-            t[m] = q @ d / L
-            r = q - np.outer(q @ d, d)
-            o = np.array([s, 0, 0.]) - d * (d[0] * s)
-            front[m], lateral[m] = r[:, 2], r @ (o / np.linalg.norm(o))
-        ang = np.degrees(np.arctan2(front, lateral))
-        near = W('upperL', 'upperR') > .12
-        shoulders = near & (t > -.32) & (t < .47 - .0011 * np.abs(ang)) & (lateral > -.012) & (ang < 125)
-        ribs = (v < (.742 if f else .735)) & (z < (.030 if f else .022)) | f & (v < .775) & (z < .008)
-        knee = .035 * smoothstep(((.030 if f else .024) - np.abs(u - (.055 if f else .066))) / (.014 if f else .010))
-        return {
-            'chest': trunk & (nz > .05) & (v > .711) & (v < .815) & (z > -.02) & (u > .004) & ~ribs & ~shoulders,
-            'shoulders': shoulders,
-            'quads': thigh & (v > (.325 if f else .318) + knee) & (v < .515) & (nz > -.15) & ~((nx < -.45) & (v > .40)) & (z > -.028),
-        }
-
-    def grow(self):
-        """Per muscle: how far each point moves (0 to 1), and one direction per point."""
-        soft = self.even(self.normals(), 12)
-        soft /= np.linalg.norm(soft, axis=1, keepdims=True)
-        area = self.areas(soft)
-        side = self.rest[:, 0] > 0
-        amount = np.zeros((len(self.rest), len(MUSCLES)))
-        # Colour covers the whole muscle, with a soft edge, also where it does not grow.
-        paint = np.stack([smoothstep(self.even(area[m].astype(float), 5) * 1.6 - .3) for m in MUSCLES], 1)
-        for i, name in enumerate(MUSCLES):
-            for s in (False, True):
-                inside = area[name] & (side == s)
-                edge = np.nonzero(~inside & (self.mean @ inside.astype(float) > 0))[0]
-                d = dijkstra(self.graph, indices=edge, min_only=True)
-                d = np.where(inside, d, 0)
-                top = np.percentile(d[inside], 97)
-                # Strongest in the middle, nothing at the edge, flat at both ends.
-                amount[:, i] += smoothstep(d / top)
-            x = self.even(amount[:, i], 14)
-            if name == 'chest' and self.sex == 'female':
-                # The muscle lies behind the breast and shows above it: a stronger chest is a fuller
-                # upper chest, never a bigger bust.
-                x *= smoothstep((self.rest[:, 1] / self.h - .735) / .03)
-                x = self.even(x, 6)
-            if name == 'chest' and self.sex == 'male':
-                # Fuller at the top than at the lower edge, or the side view droops.
-                x *= .45 + .55 * smoothstep((self.rest[:, 1] / self.h - .715) / .045)
-                x = self.even(x, 4)
-            if name == 'chest':
-                # Flat again before the collarbone, or the skin folds under it.
-                # Slowly: a short fade makes a shelf in the side view.
-                x *= 1 - smoothstep((self.rest[:, 1] / self.h - .738) / .074)
-                x = self.even(x, 6)
-            amount[:, i] = x / x.max()
-        # The push itself follows a much smoother skin, so lines between muscles stay lines
-        # and small bumps are carried along instead of blown up.
-        way = self.even(self.normals(), 40)
-        way /= np.linalg.norm(way, axis=1, keepdims=True)
-        broad = self.even(self.normals(), 250)
-        broad /= np.linalg.norm(broad, axis=1, keepdims=True)
-        chest = smoothstep(amount[:, 0] / .3)[:, None]
-        way = way * (1 - chest) + broad * chest
-        # Shoulders grow outward, not up past the collarbone.
-        up = way[:, 1] > 0
-        way[up, 1] *= 1 - .7 * smoothstep(amount[up, 1] / .15)
-        return amount, way, paint
+    def sizer(self):
+        W = lambda *k: self.weight[:, [self.joints.index(x) for x in k]].sum(1)
+        arm = {k: W('upper' + k, 'fore0' + k, 'fore1' + k, 'fore2' + k, 'grip' + k) for k in 'LR'}
+        leg = {k: W('thigh' + k, 'shin' + k, 'foot' + k) for k in 'LR'}
+        at = dict(self.at)
+        for k in 'LR':
+            at['wrist' + k] = self.rest[np.minimum(W('grip' + k), W('fore2' + k)) > .25].mean(0)
+        return Sizer(self.rest, self.tri, self.sex, arm, leg, at, self.even)
 
 
-def write(sex, scratch):
+def areas_picture(fine, label):
+    """Smooth section weights, one channel per CHANNEL, drawn into the skin picture's layout."""
+    share = fine.even(np.eye(areas.REST + 1)[label], 10)[:, :areas.REST]
+    three = np.stack([share[:, [i for i, c in enumerate(CHANNEL) if c == k]].sum(1) for k in range(3)], 1)
+    n = PICTURE
+    w = np.array([(a, b, 6 - a - b) for a in range(7) for b in range(7 - a)]) / 6
+    total, count = np.zeros((n * n, 3)), np.zeros(n * n)
+    # Only where muscle is near: other parts of the body share bits of the same picture.
+    close = fine.even((share.sum(1) > 0).astype(float), 8) > 0
+    for part in np.array_split(fine.faces[close[fine.weld[fine.faces]].any(1)], 12):
+        uv = np.einsum('kc,tcd->tkd', w, fine.uv[part]).reshape(-1, 2)
+        v = np.einsum('kc,tcd->tkd', w, three[fine.weld[part]]).reshape(-1, 3)
+        at = np.clip((uv[:, 1] * n).astype(int), 0, n - 1) * n + np.clip((uv[:, 0] * n).astype(int), 0, n - 1)
+        count += np.bincount(at, minlength=n * n)
+        for c in range(3):
+            total[:, c] += np.bincount(at, v[:, c], n * n)
+    out = total / np.maximum(count, 1)[:, None]
+    # Past the edge of each piece the nearest value goes on for 8 points, or its seams would show.
+    far, (y, x) = distance_transform_edt(count.reshape(n, n) == 0, return_indices=True)
+    out = out.reshape(n, n, 3)[y, x] * (far < 8)[..., None]
+    return np.round(out * 255).astype(np.uint8)
+
+
+def make(sex):
     b = Body(sex)
-    amount, way, paint = b.grow()
+    sizer = b.sizer()
+    low, _, got_low = sizer.fit('low', SOFT['low'])
+    high, _, got_high = sizer.fit('high', SOFT['high'])
+    picture = np.asarray(Image.open(ROOT / f'exercise-3d/skins/{sex}.jpg').convert('L')).astype(float) / 255
+    fine, label, _ = areas.sections(b, picture)
+    mine = np.full(len(b.rest), areas.REST)
+    mine[b.weld] = label[fine.weld[:len(b.weld)]]
+    way = high - low
+    y, front = b.rest[:, 1] / b.h, b.rest[:, 2]
+    if sex == 'female':
+        # Breasts are not muscle: they ride on the ribs and do not get bigger.
+        bust = (y > .69) & (y < .763) & (np.abs(b.rest[:, 0]) < .1 * b.h) & (front > .01) & (sizer.trunk > .5)
+        k = b.even(bust.astype(float), 10)[:, None]
+        way = way * (1 - .8 * k)
+    # How much each muscle's own number moves a point. Muscles fade into their neighbours.
+    share = np.stack([b.even(np.isin(mine, GROUP[m]).astype(float), 12) for m in MUSCLES], 1)
+    near = lambda s: dijkstra(b.graph, indices=np.nonzero(np.isin(mine, s))[0], min_only=True)
+    chest, side = near((0, 1)), near((3, 4))
+    # Loose pieces nobody can reach count as chest; nothing is coloured there.
+    reached = np.isfinite(chest) & np.isfinite(side)
+    arm = np.zeros(len(chest))
+    arm[reached] = (chest[reached] / np.maximum(chest + side, 1e-6)[reached]).clip(0, 1)
+    table = {n: [round(float(a), 1), round(float(c), 1)] for n, a, c in zip(NAMES, got_low, got_high)}
+    return b, low, way, share, arm, areas_picture(fine, label), table, sizer.joints
+
+
+def pack(path, faces, weld, uv, start, way, share, arm, more):
+    """One body file: drawn corners (weld, uv), skin points (start, way, share, arm), triangles."""
     # Points in the order the triangles use them: neighbours in the file are neighbours on the skin,
     # which is what makes the differences small and the download short.
-    order, seen = [], np.full(len(b.weld), -1)
-    for i in b.faces.ravel():
+    order, seen = [], np.full(len(weld), -1)
+    for i in faces.ravel():
         if seen[i] < 0:
             seen[i] = len(order)
             order.append(i)
     order = np.array(order)
-    faces, uv, weld = seen[b.faces], b.uv[order], b.weld[order]
-    skin, seen2 = [], np.full(len(b.rest), -1)
+    faces, uv, weld = seen[faces], uv[order], weld[order]
+    skin, seen2 = [], np.full(len(start), -1)
     for i in weld:
         if seen2[i] < 0:
             seen2[i] = len(skin)
             skin.append(i)
     skin = np.array(skin)
     weld = seen2[weld]
-    P, amount, way, paint = b.rest[skin], amount[skin], way[skin], paint[skin]
+    P, way, share, arm = start[skin], way[skin], share[skin], arm[skin]
     low, size = P.min(0), (P.max(0) - P.min(0)).max()
     q = np.round((P - low) / size * 16383).astype(int)          # a tenth of a millimetre
     uv = np.round(uv / 65535 * 4095).astype(int)                # a quarter of a picture point
@@ -212,27 +199,31 @@ def write(sex, scratch):
     newest_w = np.maximum.accumulate(np.concatenate([[-1], weld[:-1]]))
     back_w = newest_w + 1 - weld
     lohi = lambda x: (x & 255).astype(np.uint8).tobytes() + (x >> 8).astype(np.uint8).tobytes()
-    a8 = np.round(amount * 255).astype(np.uint8)
-    d8 = np.round(way * 127).astype(np.int8)
-    d8[a8.max(1) == 0] = 0
     parts = dict(faces=lohi(back), weld=lohi(back_w), points=planes(q), uv=planes(uv),
-                 amount=a8.T.tobytes(), way=d8.T.tobytes(),
-                 paint=np.round(paint * 255).astype(np.uint8).T.tobytes())
+                 way=planes(np.round(way / size * 16383)), share=np.round(share * 255).astype(np.uint8).T.tobytes(),
+                 arm=np.round(arm * 255).astype(np.uint8).tobytes())
     head = dict(points=len(P), drawn=len(weld), faces=len(faces), low=low.round(5).tolist(), step=size / 16383,
-                muscles=MUSCLES, full=[FULL[sex][m] for m in MUSCLES], order=list(parts), bytes=[len(v) for v in parts.values()])
+                muscles=MUSCLES, **more, order=list(parts), bytes=[len(v) for v in parts.values()])
     text = json.dumps(head, separators=(',', ':')).encode()
     data = struct.pack('<I', len(text)) + text + b''.join(parts.values())
-    (OUT / f'{sex}.bin').write_bytes(data)
+    path.write_bytes(data)
+    return len(data)
+
+
+def write(sex, scratch):
+    b, start, way, share, arm, picture, table, joints = make(sex)
+    size = pack(OUT / f'{sex}.bin', b.faces, b.weld, b.uv, start, way, share, arm,
+                dict(girths=table, joints={k: np.round(v, 4).tolist() for k, v in joints.items()}))
     im = Image.open(ROOT / f'exercise-3d/skins/{sex}.jpg').convert('L').resize((1024, 1024), Image.LANCZOS)
     im.convert('RGB').save(OUT / f'{sex}.webp', quality=72, method=6)
+    Image.fromarray(picture).save(OUT / f'{sex}-areas.webp', lossless=True, method=6)
     if scratch:
         Image.open(OUT / f'{sex}.webp').convert('L').save(Path(scratch) / f'{sex}.pgm')
-    import gzip
-    print(sex, len(P), 'points', len(faces), 'triangles', len(data), 'bytes,', len(gzip.compress(data, 6)), 'gzipped, picture',
-          (OUT / f'{sex}.webp').stat().st_size, [int((amount[:, i] > .02).sum()) for i in range(3)])
+    print(sex, size, 'bytes, picture', (OUT / f'{sex}.webp').stat().st_size, 'areas', (OUT / f'{sex}-areas.webp').stat().st_size,
+          '\n ', table, '\n  furthest', round(float(np.linalg.norm(way, axis=1).max() * 100), 1), 'cm')
 
 
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
-    for sex in ('male', 'female'):
+    for sex in sys.argv[2:] or ('male', 'female'):
         write(sex, sys.argv[1] if len(sys.argv) > 1 else None)

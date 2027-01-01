@@ -2,15 +2,52 @@
 // Made-up numbers only: it reads nothing from an account or from this phone.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { readBody, grow, muscleSize, levelColour } from './core.js';
+import { readBody, grow, muscleSize, strengthPart, levelColour } from './core.js';
 
 /* global VERSIONS */ // file → hash, filled in by bundle.mjs
 
 const FOV = 12;
 const HEIGHT = { male: 1.82, female: 1.71 };
-const TINT = 0.8;
+const SRGB = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+/* Muscle colours and the lines between muscles. The areas picture holds how much each section owns a
+   spot (build.py CHANNEL): chest R upper, G lower; shoulders B front, R side, G rear; quads R middle,
+   G outer, B inner. A border is where two owners are equal, so it is as sharp as the screen. */
+const AREAS = `
+uniform sampler2D areas;
+uniform vec3 colours[3];
+uniform float paint, parts, crisp;
+varying vec4 vWhere;
+float border(float d, float width) {
+  float soft = max(fwidth(d), 1e-4);
+  return 1.0 - smoothstep(width, width + 1.5 * soft, abs(d));
+}
+void paintMuscles(inout vec3 base, float picture) {
+  vec3 w = texture2D(areas, vMapUv).rgb * step(0.5, vWhere.z) * (gl_FrontFacing ? 1.0 : 0.0);  // never the inside, seen through a gap
+  float rest = 1.0 - w.r - w.g - w.b;
+  bool leg = vWhere.y > 0.5, side = vWhere.x > 0.5;
+  // A small body has shallow muscles: its picture is flatter.
+  picture = mix(0.66, picture, 0.3 + 0.7 * crisp) * (gl_FrontFacing ? 1.0 : 0.45);
+  base = vec3(0.60, 0.67, 0.75) * picture;
+  float chest = leg || side ? 0.0 : w.r + w.g;
+  float shoulder = leg ? 0.0 : w.b + (side ? w.r + w.g : 0.0);
+  float quad = leg ? w.r + w.g + w.b : 0.0;
+  float muscle = max(chest, max(shoulder, quad));
+  float inside = smoothstep(-1.0, 1.0, (muscle - rest) / max(fwidth(muscle - rest), 1e-4));
+  vec3 colour = quad >= muscle ? colours[2] : shoulder >= muscle ? colours[1] : colours[0];
+  // Sections: neighbours differ in lightness, with a fine line between them.
+  float top = max(w.r, max(w.g, w.b));
+  float second = w.r + w.g + w.b - top - min(w.r, min(w.g, w.b));
+  float tone = w.r >= top ? 1.22 : w.g >= top ? 0.72 : 1.0;
+  colour *= mix(1.0, tone, parts);
+  base = mix(base, colour * (0.3 + 0.7 * picture), inside * paint * 0.86);
+  float line = border(muscle - rest, 0.1) * step(0.2, muscle) * 0.5;
+  if (!leg) line = max(line, border(chest - shoulder, 0.1) * step(0.2, min(chest, shoulder)) * 0.5);
+  line = max(line, parts * inside * border(top - second, 0.1) * step(0.2, second) * 0.62);
+  base *= 1.0 - line * max(paint, parts);
+}`;
 const $ = (id) => document.getElementById(id);
-const state = { sex: 'male', show: 'both', chest: 73, shoulders: 73, quads: 73, weeks: 0 };
+const state = { sex: 'male', look: 'muscles', show: 'both', chest: 50, shoulders: 50, quads: 50, weeks: 0 };
 
 /** One 3D view. Draws only when something moved. */
 class View {
@@ -41,84 +78,124 @@ class View {
     this.size.observe(canvas);
   }
 
-  async load(sex) {
-    if (this.bodies[sex]) return this.bodies[sex];
-    const url = (name) => new URL(`${name}?v=${VERSIONS[name]}`, import.meta.url).href;
-    const [buffer, map] = await Promise.all([
-      fetch(url(`${sex}.bin`)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
-      new THREE.TextureLoader().loadAsync(url(`${sex}.webp`)),
+  /** `name`: male, female (muscles) or male-skin, female-skin. The skin look loads when it is first asked for. */
+  async load(name) {
+    if (this.bodies[name]) return this.bodies[name];
+    const url = (file) => new URL(`${file}?v=${VERSIONS[file]}`, import.meta.url).href;
+    const picture = (file) => new THREE.TextureLoader().loadAsync(url(file));
+    const [sex, skin] = name.split('-');
+    const [buffer, map, second] = await Promise.all([
+      fetch(url(`${name}.bin`)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+      picture(`${name}.webp`), picture(skin ? `${sex}-hair.webp` : `${sex}-areas.webp`),
     ]);
-    if (this.over) { map.dispose(); return null; }
-    if (this.bodies[sex]) { map.dispose(); return this.bodies[sex]; }
+    if (this.over || this.bodies[name]) { map.dispose(); second.dispose(); return this.over ? null : this.bodies[name]; }
     map.colorSpace = THREE.SRGBColorSpace;
-    map.flipY = false;
-    map.anisotropy = 4;
-    const body = readBody(buffer);
+    map.flipY = second.flipY = false;
+    map.anisotropy = second.anisotropy = 4;
+    return (this.bodies[name] = { ...(skin ? this.skin : this.muscles).call(this, readBody(buffer), map, second, sex), pictures: [map, second] });
+  }
+
+  /** A person: skin and clothes in one picture, hair, eyes, brows and lashes in the other. */
+  skin(body, map, hair) {
     const n = body.weld.length;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
-    geometry.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(4 * n), 4, true));
     geometry.setAttribute('uv', new THREE.BufferAttribute(body.uv, 2, true));
     geometry.setIndex(new THREE.BufferAttribute(body.faces, 1));
-    const material = new THREE.MeshStandardMaterial({ map, color: 0xcad5e1, roughness: 0.6, side: THREE.DoubleSide });
+    geometry.addGroup(0, 3 * body.solid, 0);
+    geometry.addGroup(3 * body.solid, body.faces.length - 3 * body.solid, 1);
+    geometry.addGroup(3 * body.solid, body.faces.length - 3 * body.solid, 2);
+    hair.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(geometry, [
+      new THREE.MeshStandardMaterial({ map, roughness: 0.58, color: 0xe8e0dc }),
+      new THREE.MeshStandardMaterial({ map: hair, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.6 }),
+      // Drawn again on top, only the see-through edges: single hairs, brows and lashes stay soft.
+      new THREE.MeshStandardMaterial({ map: hair, roughness: 0.7, side: THREE.DoubleSide, transparent: true, depthWrite: false, alphaTest: 0.03 }),
+    ]);
+    mesh.frustumCulled = false;
+    return { body, mesh };
+  }
+
+  muscles(body, map, areas, sex) {
+    areas.generateMipmaps = false;
+    areas.minFilter = THREE.LinearFilter;
+    const n = body.weld.length;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+    // x: 0 on the chest, 1 on the side of the shoulder. y: 1 on the legs. Tells which muscle a channel means.
+    // z: 1 near a muscle; other parts of the body use the same bits of the picture.
+    const where = new Uint8Array(4 * n);
+    for (let i = 0; i < n; i++) {
+      const w = body.weld[i];
+      where[4 * i] = body.arm[w];
+      where[4 * i + 1] = body.rest[3 * w + 1] < 0.62 * HEIGHT[sex] ? 255 : 0;
+      where[4 * i + 2] = body.share.some((s) => s[w] > 25) ? 255 : 0;
+    }
+    geometry.setAttribute('where', new THREE.BufferAttribute(where, 4, true));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(body.uv, 2, true));
+    geometry.setIndex(new THREE.BufferAttribute(body.faces, 1));
+    const material = new THREE.MeshStandardMaterial({ map, color: 0xcad5e1, roughness: 0.62, side: THREE.DoubleSide });
+    const uniforms = {
+      areas: { value: areas },
+      colours: { value: [0, 1, 2].map(() => new THREE.Color()) },
+      paint: { value: 0 }, parts: { value: 0 }, crisp: { value: 1 },
+    };
     material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 tint;\nvarying vec4 vTint;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint;');
+        .replace('#include <common>', '#include <common>\nattribute vec4 where;\nvarying vec4 vWhere;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWhere = where;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
-        // The picture's lines stay visible through the colour.
-        .replace('#include <map_fragment>', `#include <map_fragment>
-          float line = 0.35 + 0.65 * sampledDiffuseColor.r;
-          if (vTint.a > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vTint.rgb / vTint.a * line, ${TINT} * vTint.a);`);
+        .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${AREAS}`)
+        .replace('#include <map_fragment>', '#include <map_fragment>\npaintMuscles(diffuseColor.rgb, sampledDiffuseColor.r);');
     };
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
-    return (this.bodies[sex] = { body, mesh });
+    return { body, mesh, uniforms };
   }
 
-  show(sex) {
-    for (const [name, { mesh }] of Object.entries(this.bodies)) {
-      if (name === sex) this.scene.add(mesh); else this.scene.remove(mesh);
+  show(name) {
+    for (const [other, { mesh }] of Object.entries(this.bodies)) {
+      if (other === name) this.scene.add(mesh); else this.scene.remove(mesh);
     }
-    const first = !this.sex;
-    this.sex = sex;
-    this.frame(first);
+    const [before, now] = [this.name, name].map((x) => x?.split('-')[0]);
+    this.name = name;
+    // Another look at the same person keeps the view he turned and zoomed to.
+    if (before !== now) this.frame(!before);
     this.wake();
   }
 
   /** `sizes`: 0 to 1 per muscle. */
-  set(sizes, show) {
-    this.next = { sizes, show };
+  set(sizes, show, look) {
+    this.next = { sizes, show, look };
     this.wake();
   }
 
   shape() {
-    const loaded = this.bodies[this.sex];
+    const loaded = this.bodies[this.name];
     if (!loaded || !this.next) return;
-    const { sizes, show } = this.next;
+    const { sizes, show, look } = this.next;
     this.next = null;
-    const { body, mesh } = loaded;
-    grow(body, show === 'color' ? sizes.map(() => 0) : sizes);
-    const colours = sizes.map((s) => levelColour(s).map((c) => 255 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)));
-    const { position, normal, tint } = mesh.geometry.attributes;
+    const { body, mesh, uniforms } = loaded;
+    const shown = uniforms && show === 'color' ? sizes.map(() => strengthPart(50)) : sizes;
+    grow(body, shown);
+    if (uniforms) {
+      sizes.forEach((s, i) => uniforms.colours.value[i].setRGB(...levelColour(s).map(SRGB)));
+      uniforms.paint.value = show === 'size' ? 0 : 1;
+      uniforms.parts.value = look === 'sections' ? 1 : 0;
+      uniforms.crisp.value = shown.reduce((a, b) => a + b, 0) / shown.length;
+    }
+    const { position, normal } = mesh.geometry.attributes;
     for (let i = 0; i < body.weld.length; i++) {
-      const w = body.weld[i], k = 3 * w;
+      const k = 3 * body.weld[i];
       for (let c = 0; c < 3; c++) {
         position.array[3 * i + c] = body.points[k + c];
         normal.array[3 * i + c] = body.normals[k + c];
       }
-      let r = 0, g = 0, b = 0, a = 0;
-      if (show !== 'size') {
-        for (let m = 0; m < colours.length; m++) {
-          const q = body.paint[m][w] / 255 * (1 - a);
-          r += q * colours[m][0]; g += q * colours[m][1]; b += q * colours[m][2]; a += q;
-        }
-      }
-      tint.array[4 * i] = r; tint.array[4 * i + 1] = g; tint.array[4 * i + 2] = b; tint.array[4 * i + 3] = 255 * a;
     }
-    position.needsUpdate = normal.needsUpdate = tint.needsUpdate = true;
+    position.needsUpdate = normal.needsUpdate = true;
   }
 
   resize() {
@@ -133,7 +210,7 @@ class View {
 
   /** Whole body in view; keeps the side he turned it to. */
   frame(start) {
-    const h = HEIGHT[this.sex] ?? 1.82;
+    const h = HEIGHT[this.name?.split('-')[0]] ?? 1.82;
     const tall = Math.max(h * 1.06, h * 0.66 / this.camera.aspect);
     const distance = tall / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
     const from = start ? new THREE.Vector3(-0.35, 0.06, 1) : this.camera.position.clone().sub(this.controls.target);
@@ -172,9 +249,9 @@ class View {
     this.controls.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.lost);
     this.canvas.removeEventListener('webglcontextrestored', this.back);
-    for (const { mesh } of Object.values(this.bodies)) {
-      mesh.material.map.dispose();
-      mesh.material.dispose();
+    for (const { mesh, pictures } of Object.values(this.bodies)) {
+      for (const picture of pictures) picture.dispose();
+      for (const material of [mesh.material].flat()) material.dispose();
       mesh.geometry.dispose();
     }
     this.renderer.dispose();
@@ -202,24 +279,28 @@ function update() {
     $(`${m}-size`).textContent = `${Math.round(sizes[i] * 100)}%`;
   });
   $('weeks-size').textContent = state.weeks;
-  for (const name of ['sex', 'show']) {
+  for (const name of ['sex', 'look', 'show']) {
     for (const button of $(name).children) button.setAttribute('aria-pressed', button.dataset.value === state[name]);
   }
-  view?.set(sizes, state.show);
+  // Skin has no muscle colors.
+  for (const button of $('show').children) button.disabled = state.look === 'skin';
+  view?.set(sizes, state.show, state.look);
 }
 
+const wanted = () => state.sex + (state.look === 'skin' ? '-skin' : '');
+
 async function body() {
-  const [here, sex] = [view, state.sex];
+  const [here, name] = [view, wanted()];
   if (!here) return;
   try {
-    if (!here.bodies[sex]) say('Loading…');
-    await here.load(sex);
-    if (here !== view || sex !== state.sex) return;
+    if (!here.bodies[name]) say('Loading…');
+    await here.load(name);
+    if (here !== view || name !== wanted()) return;
     say('');
-    here.show(sex);
+    here.show(name);
     update();
   } catch (error) {
-    if (here !== view || sex !== state.sex) return;
+    if (here !== view || name !== wanted()) return;
     console.warn(error);
     say("Couldn't load the figure. Check your signal and reload.");
   }
@@ -246,13 +327,13 @@ for (const name of ['chest', 'shoulders', 'quads', 'weeks']) {
   $(name).value = state[name];
   $(name).addEventListener('input', () => { state[name] = +$(name).value; update(); });
 }
-for (const name of ['sex', 'show']) {
+for (const name of ['sex', 'look', 'show']) {
   $(name).addEventListener('click', (e) => {
     const value = e.target.closest('button')?.dataset.value;
     if (!value || value === state[name]) return;
     state[name] = value;
     update();
-    if (name === 'sex') body();
+    if (name !== 'show') body();
   });
 }
 addEventListener('pagehide', () => { view?.release(); view = null; });
