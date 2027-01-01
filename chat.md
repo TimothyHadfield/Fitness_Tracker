@@ -492,3 +492,10 @@ Asked · Decided · Built · Verified how · Open.
   over the workout's name · a stray "…" gone (the tap area counted as a line cut off, `fitNote`) · 44px to tap ·
   "Full gym" shows every program, "Dumbbells" the no-equipment ones too. The sheet looked see-through only
   because headless WebKit paints no blur; every sheet does there.
+
+## 2027-01-01 · Strength figure v2 (manager chat, branch figure2)
+- **Asked:** his words are in `docs/strength-figure-plan.md`: realistic limits, woman lower, a with-skin look, true anatomy, clean lines, sections.
+- **Built:** both bodies reshaped to measured girths; muscle areas per section; Skin look from MakeHuman (loads when chosen).
+- **Decided:** sliders start at 50; 5th = smallest, 99th = biggest; the rest of the body follows the three sliders' average.
+- **Verified how:** `tests/strength-figure` measures the shipped files with its own tape (seen failing on a body 1.5x too big); WebKit 393 px and 1280 px, every button tapped.
+- **Open:** Tim's look · a real iPhone · shoulder sizes are a pick, nobody has measured lifters' shoulders.

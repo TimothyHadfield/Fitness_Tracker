@@ -50,8 +50,8 @@ is there; a failed step publishes nothing and the old site stays up. Source here
   `npm i --no-save acorn@8.14.0` (it REPLACES the test packages, see Traps), `node tools/build-site.mjs <empty folder>`.
 - Comments that name a licence or author, or mark a section a test looks for, are kept (`KEEP`).
 
-**Strength figure, a test page since 2026-12-31** (`strength-figure/`, linked from nowhere, made-up numbers, not in the offline list): 3D male and
-female, muscles sized by percentile and weeks off. Built by `tools/strength-figure/`; its formula's picks are marked in `core.js`. Tim judges it first.
+**Strength figure v2, a test page, 2027-01-01** (`strength-figure/`, linked from nowhere, made-up numbers): sizes from measured people, looks Muscles,
+Sections, Skin. Why, sizes, sources, picks: `docs/strength-figure-plan.md`. Built by `tools/strength-figure/`. Tim judges it first.
 
 **Real browser, made-up accounts, emulators, 2026-12-31 (`tools/e2e/run.mjs`; header says how):** whole
 workout, signal lost and back, reload, close and reopen, two tabs, Discard, correct and delete seen by a
