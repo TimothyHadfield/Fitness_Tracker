@@ -108,32 +108,35 @@ class Body:
         return Sizer(self.rest, self.tri, self.sex, arm, leg, at, self.even, self.mean)
 
 
-def plain(fine, body, belt, picture):
+def plain(fine, body, belt, shade, picture):
     """The skin picture without the folds and points drawn on the breasts, and with little of the shadow
-    of the cords that shape.py took away: an even tone there."""
+    of the cords that shape.py took away: an even tone there. `shade`: a soft shadow to add."""
     b, P = shape.BREAST, fine.P
     y = P[:, 1] / body.h
     side = np.degrees(np.arctan2(np.abs(P[:, 0]), P[:, 2] + .01 * body.h))
     r = np.hypot((side - b['side']) / b['wide'], np.where(y > b['y'], (y - b['y']) / b['up'], (y - b['y']) / b['down']))
     much = shape.smoothstep((1.3 - r) / .35) * (side < 90) * shape.smoothstep((.768 - y) / .012)
+    # And between them.
+    much = np.maximum(much, shape.smoothstep((16 - side) / 6) * shape.smoothstep((y - .670) / .01) * shape.smoothstep((.752 - y) / .012))
     if body.sex == 'male':       # the gap painted between the stomach muscles below the navel
-        much = .8 * shape.smoothstep((.016 - np.abs(P[:, 0]) / body.h) / .006) * shape.smoothstep((y - .52) / .02) * shape.smoothstep((.603 - y) / .01) * (P[:, 2] > 0)
+        much = .45 * shape.smoothstep((.016 - np.abs(P[:, 0]) / body.h) / .006) * shape.smoothstep((y - .52) / .02) * shape.smoothstep((.603 - y) / .01) * (P[:, 2] > 0)
         for s, high in shape.NIPPLES:      # the rings painted on the chest
             far = np.hypot(P[:, 0] / body.h - s, y - high)
             much = np.maximum(much, shape.smoothstep((.022 - far) / .008) * (P[:, 2] > 0))
-    much = np.maximum(much, .8 * belt[cKDTree(body.rest).query(P)[1]])
+    near = cKDTree(body.rest).query(P)[1]
+    much, shade = np.maximum(much, .85 * fine.even(belt[near], 4)), fine.even(shade[near], 8)
     tone = fine.even(fine.light, 250)
     n = picture.shape[0]
     w = np.array([(a, c, 8 - a - c) for a in range(9) for c in range(9 - a)]) / 8
-    part = fine.faces[much[fine.weld[fine.faces]].max(1) > 0]
+    part = fine.faces[np.maximum(much, shade)[fine.weld[fine.faces]].max(1) > 0]
     uv = np.einsum('kc,tcd->tkd', w, fine.uv[part]).reshape(-1, 2)
-    v = np.einsum('kc,tcd->tkd', w, np.stack([much, tone], 1)[fine.weld[part]]).reshape(-1, 2)
+    v = np.einsum('kc,tcd->tkd', w, np.stack([much, tone, shade], 1)[fine.weld[part]]).reshape(-1, 3)
     at = np.clip((uv[:, 1] * n).astype(int), 0, n - 1) * n + np.clip((uv[:, 0] * n).astype(int), 0, n - 1)
     count = np.bincount(at, minlength=n * n)
-    much, tone = (np.bincount(at, v[:, k], n * n) / np.maximum(count, 1) for k in (0, 1))
+    much, tone, shade = (np.bincount(at, v[:, k], n * n) / np.maximum(count, 1) for k in range(3))
     far, (i, j) = distance_transform_edt(count.reshape(n, n) == 0, return_indices=True)
-    much, tone = (x.reshape(n, n)[i, j] * (far < 3) for x in (much, tone))
-    return picture * (1 - much) + tone * much
+    much, tone, shade = (x.reshape(n, n)[i, j] * (far < 3) for x in (much, tone, shade))
+    return (picture * (1 - much) + tone * much) * (1 - .33 * shade)
 
 
 def fade(P, share):
@@ -200,7 +203,8 @@ def make(sex):
     # A number of its own, 1 of 255, says: no muscle near, paint nothing.
     arm = np.where(near_muscle, np.where(np.round(arm * 255) == 1, 0, arm), 1 / 255)
     table = {n: [round(float(a), 1), round(float(c), 1)] for n, a, c in zip(NAMES, got_low, got_high)}
-    picture = plain(fine, b, shape.cords(sizer)[0], picture)
+    shade = shape.between(sizer, (low + high) / 2) if sex == 'female' else np.zeros(len(low))
+    picture = plain(fine, b, shape.cords(sizer)[0] * (1 - shape.lines(sizer)), shade, picture)
     return b, low, way, share, arm, areas_picture(fine, label), table, sizer.joints, picture
 
 

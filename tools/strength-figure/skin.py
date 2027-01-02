@@ -128,20 +128,24 @@ def clothes(sex, P, h, arm):
     return np.maximum(shorts, np.minimum.reduce([y - .675 * h, .86 * h - y, neck, side, (.5 - arm) * .12 + .3 * np.clip((y / h - .755) / .03, 0, 1)]))
 
 
-def plain_top(Q, P, T, h):
-    """The woman's top goes on smoothly where MakeHuman's body has a nipple. `Q`: the points before
+def no_nipples(Q, P, T, h, sex):
+    """The woman's top and the man's chest go on smoothly where MakeHuman's body has a nipple. `Q`: the points before
     anything was wrapped, which tell who lies beside whom; `P`: the finished ones."""
     out = P.copy()
     for s in (-1, 1):
         x, y = s * Q[:, 0] / h, Q[:, 1] / h
-        tip = np.where((x > .025) & (x < .1) & (y > .67) & (y < .77), Q[:, 2], -np.inf).argmax()
+        here = (x > .025) & (x < .1) & (y > .67) & (y < .77) & (Q[:, 2] > 0)
+        # The woman's is the foremost point; the man's is where the points are closest together.
+        front = Q[:, 2] if sex == 'female' else -cKDTree(Q).query(Q, k=30)[0][:, -1]
+        tip = np.where(here, front, -np.inf).argmax()
+        size = .024 if sex == 'female' else .013
         d = (Q - Q[tip]) / h
         ahead = np.array([s * .35, 0, .94])
         u = np.cross(ahead, [0, 1, 0])
         at = np.stack([d @ u, d[:, 1]], 1)
         far = np.where((d @ ahead > -.05) & (np.linalg.norm(d, axis=1) < .07), np.linalg.norm(at, axis=1), 9)
-        me = np.nonzero(far < .024)[0]
-        out[me] = shape.patch(shape.spread(T, at * 10, me), P, (far > .024) & (far < .042), me, .001)
+        me = np.nonzero(far < size)[0]
+        out[me] = shape.patch(shape.spread(T, at * 10, me), P, (far > size) & (far < 1.75 * size), me, .001)
     return out
 
 
@@ -290,7 +294,7 @@ def make(folder, sex):
         top = np.clip((P[:, 1] / height - .63) / .03, 0, 1)[:, None]
         flat = level(P, 14) * (1 - top) + (flat + n * lift * 1.5) * top
         P = P + (flat - P) * inside
-        if sex == 'female': P = plain_top(plain, P, T, height)
+        P = no_nipples(plain, P, T, height, sex)
         full = V.copy()
         full[used] = P + normals(P, T) * .003 * inside
         # Eyes, hair and the rest follow the points of the head.

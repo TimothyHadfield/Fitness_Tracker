@@ -21,7 +21,7 @@ check('time off takes its share of the added size', near(muscleSize(90, 10), str
 // The tape: centimetres round the body of a person of average height, and how far a reading may be off.
 // These are the numbers and sources of docs/strength-figure-plan.md "Sizes", written here on purpose, not read from the build.
 const WANT = {
-  male: { arm: [28.5, 45], forearm: [25, 34], waist: [73, 79], thigh: [51.5, 71], calf: [34, 43.5] },
+  male: { arm: [28.5, 43], forearm: [25, 34], waist: [73, 79], thigh: [51.5, 71], calf: [34, 43.5] },
   female: { arm: [24.5, 34], forearm: [21.5, 26], waist: [63.5, 67.5], thigh: [48.5, 62], calf: [32.5, 39] },
 };
 // The dressed body gets 0.8 cm more at the thigh, for the shorts.
@@ -160,21 +160,22 @@ for (const sex of ['male', 'female']) {
   for (const size of [0, 0.41, 1]) {
     grow(muscles, [size, size, size, size]);
     const { normals } = muscles;
-    if (sex === 'male') {
+    if (sex === 'male') for (const [look, body, limit] of [['male', muscles, 30], ['male skin', open('male-skin'), 12]]) {
+      grow(body, [size, size, size, size]);
       // A nipple is a spot of a centimetre where the skin faces every way; a plain chest faces about one way
-      // there. The body file still has its many tiny triangles at that spot, which is how it is found.
+      // there. The body files still have many small triangles at that spot, which is how it is found.
       for (const [k, s] of [['L', -1], ['R', 1]]) {
-        const { rest: p } = muscles, chest = [];
+        const { rest: p } = body, chest = [];
         for (let i = 0; i < p.length; i += 3) if (p[i + 2] > 0.02 && s * p[i] > 0.07 && s * p[i] < 0.19 && p[i + 1] > 1.22 && p[i + 1] < 1.38) chest.push(i);
         const close = (i, d) => chest.filter((j) => Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1], p[i + 2] - p[j + 2]) < d);
         const middle = chest.map((i) => [close(i, 0.006).length, i]).reduce((a, b) => b[0] > a[0] ? b : a)[1];
-        const spot = close(middle, 0.008).map((i) => [...normals.subarray(i, i + 3)]);
+        const spot = close(middle, 0.008).map((i) => [...body.normals.subarray(i, i + 3)]);
         const way = [0, 1, 2].map((c) => spot.reduce((a, n) => a + n[c], 0)), l = Math.hypot(...way);
         const turn = Math.max(...spot.map((n) => Math.acos(Math.min(1, (n[0] * way[0] + n[1] * way[1] + n[2] * way[2]) / l)))) * 180 / Math.PI;
-        check(`male, ${size}: no point on the chest, ${k}`, spot.length > 20 && turn < 30, `${turn.toFixed(0)} degrees, ${spot.length} points`);
+        check(`${look}, ${size}: no point on the chest, ${k}`, spot.length > 20 && turn < limit, `${turn.toFixed(0)} degrees, ${spot.length} points`);
       }
-      continue;
     }
+    if (sex === 'male') continue;
     const { rest: p, arm } = muscles, h = HEIGHT[sex];        // where a point is on the smallest body
     for (const [k, s] of [['L', -1], ['R', 1]]) {
       let most = 0, where = 0;

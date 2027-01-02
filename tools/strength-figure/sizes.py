@@ -20,7 +20,7 @@ STATURE = {'male': 1.755, 'female': 1.626}
 NAMES = ['arm', 'forearm', 'shoulders', 'chest', 'waist', 'hips', 'thigh', 'calf', 'neck']
 GIRTHS = {
     ('male', 'low'): [28.5, 25.0, 114, 90, 73, 90, 51.5, 34.0, 35.5],
-    ('male', 'high'): [45.0, 34.0, 145, 125, 79.0, 104, 71.0, 43.5, 43.0],
+    ('male', 'high'): [43.0, 34.0, 145, 125, 79.0, 104, 71.0, 43.5, 43.0],
     ('female', 'low'): [24.5, 21.5, 97, 81, 63.5, 92.5, 48.5, 32.5, 30.5],
     ('female', 'high'): [34.0, 26.0, 113, 93.5, 67.5, 101, 62.0, 39.0, 34.0],
 }
@@ -38,7 +38,7 @@ def tape(P, T, o, n):
 class Sizer:
     """`arm`, `leg`: per side, how much each point belongs to it (0 to 1). `joints`: shoulder, elbow, wrist per side."""
     def __init__(self, P, T, sex, arm, leg, joints, even, mean=None):
-        self.mean, self.slide = mean, None
+        self.mean, self.slide, self.known = mean, None, {}
         self.P, self.T, self.sex, self.arm, self.leg, self.even = P, T, sex, arm, leg, even
         self.h = P[:, 1].max() - P[:, 1].min()
         self.floor = P[:, 1].min()

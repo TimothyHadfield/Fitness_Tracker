@@ -9,8 +9,9 @@ The second version is kept as it was at `strength-figure/realistic/` (git tag `s
 
 ## What the third version does
 - **Each slider moves its own place.** Chest, Shoulders and Quads move only themselves, with a fade of a few centimetres into the skin around; under the man's chest the fade is 8 cm, or the ribs would stand out as a shelf below a small chest. Nothing further than 7 cm from the muscle moves with it (chest: 10 cm); the test checks that. A fourth slider, **Rest**, moves arms, back, waist, seat, hamstrings, calves and neck. It has no colour. Weeks off still counts for all four.
-- **Shape, all picks by eye** (`tools/strength-figure/shape.py`): the width of trunk and hips and the depth of stomach and back by height, per sex and end; one smooth rounded breast per side, the same at every slider setting; the man's nipples are smoothed away; the ligament cords along the groin and the cut in the body files are closed over. It moves points only: which point belongs to which muscle did not change.
-- The painted folds on the breasts and the painted cords at the groin are evened out in the grey picture (`build.py`, `plain`).
+- **Shape, all picks by eye** (`tools/strength-figure/shape.py`): the width of trunk and hips and the depth of stomach and back by height, per sex and end; one smooth rounded breast per side, the same at every slider setting; the man's nipples are smoothed away in all three looks (the Skin look keeps their colour); the ligament cords along the groin and the cut in the body files are closed over. It moves points only: which point belongs to which muscle did not change.
+- The painted folds on the breasts and the painted cords at the groin are evened out in the grey picture (`build.py`, `plain`). The woman gets a soft shadow under and between the breasts there, so they read as two.
+- The muscle lines of the lower belly, flanks, lower back and seat stay, softer on the woman (`shape.py`, `LINES`). Only a narrow strip along the groin cords and the cut over the hips is plain. `tools/strength-figure/check_lines.py` checks their strength against the second version.
 - The skin look is laid over the same new muscle bodies by the same steps as before, with the same clothes.
 
 ## Tim's words about the first version, 2027-01-01
@@ -31,14 +32,14 @@ Centimetres round a person of average height (man 175.5, woman 162.6), as measur
 | | Arm | Forearm | Shoulders | Chest | Waist | Hips | Thigh | Calf | Neck |
 |---|---|---|---|---|---|---|---|---|---|
 | Man, low | 28.5 | 25 | 117.5 | 90.5 | 72.5 | 93 | 51.5 | 34 | 37.5 |
-| Man, high | **45** | 34* | 143* | **125** | **79** | 108* | **71** | **43.5** | 43* |
+| Man, high | 43* | 34* | 143* | **125** | **79** | 108* | **71** | **43.5** | 43* |
 | Man, high before | 38.5 | 30.5 | 132 | 110 | 81.5 | 103 | 64.5 | 40.5 | 41 |
 | Woman, low | 24.5 | 21.5 | 100 | 81 | 63* | 93 | 48.5 | 32.5 | 30.5 |
 | Woman, high | 34* | 26* | 111.5* | 93.5* | 68* | 103.5* | 62* | 39* | 34* |
 | Woman, high before | 29.5 | 24 | 105.5 | 90 | 71 | 98 | 56 | 36 | 32.5 |
 
 \* a **pick**. The rest rest on these:
-- Man, high: champions from before steroids. Their numbers are self-reported from magazines, mostly pumped or flexed, and nobody can prove they were drug-free. John Grimek, 173 cm: chest 119 to 127, waist 76 to 79, flexed arm 44.5 to 49.5, thigh 64 to 74, calf 43 to 51 (https://fitnessvolt.com/john-carroll-grimek/, https://www.greatestphysiques.com/?p=3629). Steve Reeves, 185 cm, 1947: arm and calf 47, chest 132, waist 74, thigh 66 (fitnessvolt.com). The figure's arm is as thick relaxed as Grimek's is flexed, so it is above anything measured.
+- Man, high: champions from before steroids. Their numbers are self-reported from magazines, mostly pumped or flexed, and nobody can prove they were drug-free. John Grimek, 173 cm: chest 119 to 127, waist 76 to 79, flexed arm 44.5 to 49.5, thigh 64 to 74, calf 43 to 51 (https://fitnessvolt.com/john-carroll-grimek/, https://www.greatestphysiques.com/?p=3629). Steve Reeves, 185 cm, 1947: arm and calf 47, chest 132, waist 74, thigh 66 (fitnessvolt.com). The figure's arm was 45 for a day; 43 relaxed is a pick, a little under Grimek's flexed arm and still above the 38.5 measured on drug-tested lifters. Forearm, chest and thigh were checked against it by eye and kept.
 - Woman, high: picks, about a tenth above the figures below and clearly lighter than the man at every spot. Anchors: top-level female footballers, 85th percentile: thigh 56, calf 38, relaxed arm 27, waist 71.5, hips 98 (https://pmc.ncbi.nlm.nih.gov/articles/PMC10975034), and the physique athletes under "second version".
 - Woman's waist: a pick, 3.5 cm under the second version at both ends, because Tim asked for a little tighter.
 - Man's low waist: 3 cm under the second version, from the flatter stomach and the clearer V. A pick.

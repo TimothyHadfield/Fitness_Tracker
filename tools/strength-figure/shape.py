@@ -1,5 +1,6 @@
 """The look of the two bodies, as opposed to their sizes: the outline of the trunk, a flat stomach,
-rounded breasts as under a sports top, and no cords where skin lies over ligaments.
+rounded breasts as under a sports top, and no cords where skin lies over ligaments. The grooves
+between the muscles of belly, flanks, lower back and seat are kept.
 
 Everything here is a pick, by eye, inside what fit people look like. It only moves points: which
 point belongs to which muscle (areas.py) is decided on the body before this.
@@ -35,7 +36,7 @@ BACK = {
 # One breast: middle (degrees from straight ahead, height), reach to the sides in degrees, up and
 # down as shares of the height, and how far it stands out in centimetres. HOLE: the same for the
 # body file's own breast, which goes first.
-BREAST = dict(side=32, y=.706, wide=26, up=.062, down=.040, out=2.5, even=.4)
+BREAST = dict(side=32, y=.706, wide=25, up=.060, down=.039, out=2.5, even=.4)
 HOLE = dict(side=36, y=.712, wide=33, up=.058, down=.045)
 NIPPLES = [(-.0723, .7217), (.0748, .7217)]   # on the man's body file: across and height
 
@@ -92,6 +93,16 @@ def outline(z, P, end, cm):
     return out
 
 
+def once(f):
+    """These depend on the body file only, and every try at a size asks for them again."""
+    def ask(z):
+        if f.__name__ not in z.known: z.known[f.__name__] = f(z)
+        return z.known[f.__name__]
+    ask.__doc__ = f.__doc__
+    return ask
+
+
+@once
 def cords(z):
     """Where a cord of ligament or collarbone stands out like a rope: 0 to 1, how much to level it."""
     y, body = z.y, 1 - sum(z.arm.values())
@@ -100,6 +111,45 @@ def cords(z):
     belt = smoothstep((.07 - far) / .055) * body * smoothstep((y - .49) / .04)
     collar = smoothstep((y - .79) / .015) * smoothstep((.85 - y) / .015)
     return belt, collar * .6
+
+
+# How strong the muscle lines of belly, flanks, lower back and seat are, and how wide the strip along
+# the cut is that stays without them (the ligament rope, and the line over the seat).
+LINES = {'male': (1, .002, .010), 'female': (.85, .005, .010)}
+
+
+@once
+def lines(z):
+    """Where the muscle lines stay although the surface is levelled: 0 to 1."""
+    edge = np.union1d(lips(z)[0], np.nonzero(~z.main)[0])
+    _, off, soft = LINES[z.sex]
+    return z.even(smoothstep((cKDTree(z.P[edge]).query(z.P)[0] / z.h - off) / soft) * z.main, 3)
+
+
+def normals(z, P):
+    c = np.cross(P[z.T[:, 1]] - P[z.T[:, 0]], P[z.T[:, 2]] - P[z.T[:, 0]])
+    n = np.empty_like(P)
+    for i in range(3): n[:, i] = np.bincount(z.T.T.ravel(), np.tile(c[:, i], 3), len(P))
+    return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
+
+
+def relief(z, P):
+    """How far each point is in front of or behind the surface around it: the grooves, and no bigger
+    forms, or the outline would change."""
+    flat = z.even(P, 14)
+    far = ((P - flat) * normals(z, flat)).sum(1)
+    return np.clip(far - z.even(far, 30), -.0035 * z.h, .0012 * z.h)
+
+
+def between(z, P):
+    """The soft shadow between and under the breasts, 0 to 1, for the grey picture. `P`: the finished body."""
+    b = BREAST
+    side = np.abs(np.degrees(np.arctan2(P[:, 0], P[:, 2] - np.interp(.72, *z.z))))
+    y = (P[:, 1] - z.floor) / z.h
+    r = np.hypot((side - b['side']) / b['wide'], np.where(y > b['y'], (y - b['y']) / b['up'], (y - b['y']) / b['down']))
+    under = np.exp(-((r - 1.0) / .17) ** 2) * smoothstep((b['y'] - .008 - y) / .02) * smoothstep((72 - side) / 20)
+    middle = .8 * np.exp(-(side / 8) ** 2) * smoothstep((y - .668) / .015) * smoothstep((.742 - y) / .03)
+    return np.maximum(under, middle) * (z.trunk > .5)
 
 
 def patch(at, far, ring, me, smoothing):
@@ -150,7 +200,7 @@ def breasts(z, P, cm):
     r = reach(side, y, HOLE)
     under = patch(at, far, skin & ((r > 1.1) | (np.abs(side) < 7)) & (r < 2.1) & (np.abs(side) < 78) & (y > .65) & (y < .80), me, b['even'])
     r = reach(side, y)
-    q, up = np.clip(1 - r[me] ** 2.2, 0, 1), smoothstep((y[me] - b['y']) / .03 + .5)
+    q, up = np.clip(1 - r[me] ** 2.6, 0, 1), smoothstep((y[me] - b['y']) / .03 + .5)
     dome = b['out'] * cm * (up * q ** 1.5 + (1 - up) * q ** 1.3)
     mine = free[me, 0] ** .5
     new = far[me] + mine * (under - far[me])
@@ -161,7 +211,7 @@ def breasts(z, P, cm):
     # The join is evened out; the middle is smooth as it is, and its points are too uneven for that.
     join = np.zeros(len(P))
     join[me] = smoothstep((r[me] - .55) / .3)
-    return out + (z.even(out, 14) - out) * np.minimum(1, free * 1.5) * join[:, None]
+    return out + (z.even(out, 9) - out) * np.minimum(1, free * 1.5) * join[:, None]
 
 
 def no_nipples(z, P):
@@ -182,6 +232,7 @@ def no_nipples(z, P):
     return out
 
 
+@once
 def lips(z):
     """The body files are cut open along the groin and over the hip. Gives the points of the two
     edges of that cut, each with the nearest one across from it."""
@@ -240,17 +291,24 @@ def hips(z, P, end, cm, much):
 def dress(z, P, end, cm):
     """All of it, on a body that already has its sizes."""
     belt, (edge, across) = cords(z)[0][:, None], lips(z)
+    fine = relief(z, P) * belt[:, 0] * lines(z) * LINES[z.sex][0]
+
+    keep = lines(z)[:, None]
 
     def level(P, passes):
-        for _ in range(passes):
+        for i in range(passes):
             to = z.mean @ P
             to[edge] = (to[edge] + to[across]) / 2       # as if the cut were sewn up
-            P = P + .5 * belt * (to - P)
+            step = .5 * belt * (to - P)
+            # In or out only, except along the cut: sideways would tear the lines in the picture.
+            if i % 5 == 0: n = normals(z, z.even(P, 3))
+            P = P + step - keep * (step - (step * n).sum(1, keepdims=True) * n)
         return P
     for _ in range(2):
         P = outline(z, P, end, cm)
         P = level(P, 40)
     P = level(hips(z, outline(z, P, end, cm), end, cm, belt[:, 0]), 12)
+    P = P + fine[:, None] * normals(z, z.even(P, 10))
     P = breasts(z, P, cm) if z.sex == 'female' else no_nipples(z, P)
     # The rope in the woman's cut is a piece of its own: it goes just under the closed skin.
     rope = np.nonzero(~z.main)[0]
