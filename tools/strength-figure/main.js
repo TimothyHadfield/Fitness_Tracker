@@ -47,7 +47,7 @@ void paintMuscles(inout vec3 base, float picture) {
   base *= 1.0 - line * max(paint, parts);
 }`;
 const $ = (id) => document.getElementById(id);
-const state = { sex: 'male', look: 'muscles', show: 'both', chest: 50, shoulders: 50, quads: 50, weeks: 0 };
+const state = { sex: 'male', look: 'muscles', show: 'both', chest: 50, shoulders: 50, quads: 50, rest: 50, weeks: 0 };
 
 /** One 3D view. Draws only when something moved. */
 class View {
@@ -131,7 +131,7 @@ class View {
       const w = body.weld[i];
       where[4 * i] = body.arm[w];
       where[4 * i + 1] = body.rest[3 * w + 1] < 0.62 * HEIGHT[sex] ? 255 : 0;
-      where[4 * i + 2] = body.share.some((s) => s[w] > 25) ? 255 : 0;
+      where[4 * i + 2] = body.arm[w] === 1 ? 0 : 255;
     }
     geometry.setAttribute('where', new THREE.BufferAttribute(where, 4, true));
     geometry.setAttribute('uv', new THREE.BufferAttribute(body.uv, 2, true));
@@ -167,7 +167,7 @@ class View {
     this.wake();
   }
 
-  /** `sizes`: 0 to 1 per muscle. */
+  /** `sizes`: 0 to 1 for chest, shoulders, quads and the rest of the body. */
   set(sizes, show, look) {
     this.next = { sizes, show, look };
     this.wake();
@@ -182,7 +182,8 @@ class View {
     const shown = uniforms && show === 'color' ? sizes.map(() => strengthPart(50)) : sizes;
     grow(body, shown);
     if (uniforms) {
-      sizes.forEach((s, i) => uniforms.colours.value[i].setRGB(...levelColour(s).map(SRGB)));
+      // The rest of the body has no colour of its own.
+      uniforms.colours.value.forEach((c, i) => c.setRGB(...levelColour(sizes[i]).map(SRGB)));
       uniforms.paint.value = show === 'size' ? 0 : 1;
       uniforms.parts.value = look === 'sections' ? 1 : 0;
       uniforms.crisp.value = shown.reduce((a, b) => a + b, 0) / shown.length;
@@ -272,7 +273,7 @@ function ordinal(n) {
 }
 
 function update() {
-  const names = ['chest', 'shoulders', 'quads'];
+  const names = ['chest', 'shoulders', 'quads', 'rest'];
   const sizes = names.map((m) => muscleSize(state[m], state.weeks));
   names.forEach((m, i) => {
     $(`${m}-rank`).textContent = ordinal(state[m]);
@@ -323,7 +324,7 @@ function start() {
   update();
 }
 
-for (const name of ['chest', 'shoulders', 'quads', 'weeks']) {
+for (const name of ['chest', 'shoulders', 'quads', 'rest', 'weeks']) {
   $(name).value = state[name];
   $(name).addEventListener('input', () => { state[name] = +$(name).value; update(); });
 }

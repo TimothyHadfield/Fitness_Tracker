@@ -32,7 +32,7 @@ export function timePart(weeksOff) {
   return Math.max(LEAST_KEPT, 1 - LOST_PER_WEEK * Math.max(0, weeksOff - WEEKS_KEPT));
 }
 
-/** The one number per muscle: 0 = someone who never trained, 1 = the top of what drug-free lifters measure. */
+/** The one number per muscle: 0 = someone who never trained, 1 = the biggest body. */
 export function muscleSize(percentile, weeksOff) {
   return strengthPart(percentile) * timePart(weeksOff);
 }
@@ -92,15 +92,15 @@ export function readBody(buffer) {
   };
 }
 
-/** Between the smallest and the biggest body: `sizes` has one number per muscle, 0 to 1. The rest of the
- *  body has no number of its own yet and follows their average. Fills points and normals. */
+/** Between the smallest and the biggest body: `sizes` has one number per muscle and one more for the rest
+ *  of the body, 0 to 1. Each moves only its own place. Fills points and normals. */
 export function grow(body, sizes) {
   const { rest, way, points: p, normals: n, share, triangles } = body;
   const own = sizes.map((s) => Math.min(1, Math.max(0, s)));
-  const average = own.reduce((a, b) => a + b, 0) / own.length;
+  const others = own[share.length];
   for (let i = 0, k = 0; k < p.length; i++, k += 3) {
-    let d = average;
-    for (let m = 0; m < own.length; m++) d += (own[m] - average) * share[m][i] / 255;
+    let d = others;
+    for (let m = 0; m < share.length; m++) d += (own[m] - others) * share[m][i] / 255;
     p[k] = rest[k] + d * way[k];
     p[k + 1] = rest[k + 1] + d * way[k + 1];
     p[k + 2] = rest[k + 2] + d * way[k + 2];

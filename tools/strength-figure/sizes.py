@@ -5,34 +5,25 @@ round its own middle, by an amount found by measuring, changing and measuring ag
 
 GIRTHS are centimetres on a person of average height (ANSUR II medians: man 175.5, woman 162.6).
   low   somebody who never trained, on the slim side
-  high  the top of what drug-free lifters measure
-Sources: docs/strength-figure-plan.md "Sizes". Shoulders are picks: no study measured lifters, and
-these arms hang away from the body, which makes that tape a few centimetres longer.
+  high  the biggest drug-free champions on record, not ridiculous (2027-01-01: "the upper end should be bigger")
+Sources and picks: docs/strength-figure-plan.md "Sizes". The outline of the trunk is set by shape.py. These
+arms hang away from the body, which makes the tape round the shoulders a few centimetres longer.
 """
 import numpy as np
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull
+import shape
+from shape import cut
 
 STATURE = {'male': 1.755, 'female': 1.626}
 #               arm  forearm shoulders chest waist hips thigh calf neck
 NAMES = ['arm', 'forearm', 'shoulders', 'chest', 'waist', 'hips', 'thigh', 'calf', 'neck']
 GIRTHS = {
-    ('male', 'low'): [28.5, 25.0, 114, 90, 76, 90, 51.5, 34.0, 35.5],
-    ('male', 'high'): [38.5, 30.5, 130, 110, 82, 99, 64.5, 40.5, 41.0],
-    ('female', 'low'): [24.5, 21.5, 97, 81, 67, 90, 48.5, 32.5, 30.5],
-    ('female', 'high'): [29.5, 24.0, 104, 90, 71, 95, 56.0, 36.0, 32.5],
+    ('male', 'low'): [28.5, 25.0, 114, 90, 73, 90, 51.5, 34.0, 35.5],
+    ('male', 'high'): [45.0, 34.0, 145, 125, 79.0, 104, 71.0, 43.5, 43.0],
+    ('female', 'low'): [24.5, 21.5, 97, 81, 63.5, 92.5, 48.5, 32.5, 30.5],
+    ('female', 'high'): [34.0, 26.0, 113, 93.5, 67.5, 101, 62.0, 39.0, 34.0],
 }
-
-
-def cut(P, T, o, n):
-    s = (P - o) @ n
-    pts = []
-    for a, b in ((0, 1), (1, 2), (2, 0)):
-        i, j = T[:, a], T[:, b]
-        m = (s[i] > 0) != (s[j] > 0)
-        i, j = i[m], j[m]
-        t = (s[i] / (s[i] - s[j]))[:, None]
-        pts.append(P[i] + t * (P[j] - P[i]))
-    return np.concatenate(pts)
 
 
 def tape(P, T, o, n):
@@ -46,7 +37,8 @@ def tape(P, T, o, n):
 
 class Sizer:
     """`arm`, `leg`: per side, how much each point belongs to it (0 to 1). `joints`: shoulder, elbow, wrist per side."""
-    def __init__(self, P, T, sex, arm, leg, joints, even):
+    def __init__(self, P, T, sex, arm, leg, joints, even, mean=None):
+        self.mean, self.slide = mean, None
         self.P, self.T, self.sex, self.arm, self.leg, self.even = P, T, sex, arm, leg, even
         self.h = P[:, 1].max() - P[:, 1].min()
         self.floor = P[:, 1].min()
@@ -62,6 +54,8 @@ class Sizer:
         t = np.linspace(.5, .9, 15)
         core = self.trunk > .8
         self.z = (t, [np.mean(self.ends(P[core & (np.abs(self.y - q) < .012), 2])) for q in t])
+        _, piece = connected_components(mean, directed=False) if mean is not None else (0, np.zeros(len(P), int))
+        self.main = piece == np.bincount(piece).argmax()
         self.parts = {k: T[(w > .5)[T].all(1)] for k, w in
                       (('armL', arm['L']), ('armR', arm['R']), ('legL', leg['L']), ('legR', leg['R']), ('trunk', self.trunk))}
 
@@ -93,15 +87,16 @@ class Sizer:
             out[1:-1] = (out[:-2] + 2 * out[1:-1] + out[2:]) / 4
         return at, out
 
-    def bend(self, f, soft):
-        """f: one factor per name. soft: how far bulges are levelled out, 0 to 1."""
+    def bend(self, f, soft, end=None):
+        """f: one factor per name. soft: how far bulges are levelled out, 0 to 1.
+        end: 'low' or 'high' also gives the body the look of shape.py."""
         g = dict(zip(NAMES, f))
         P, y = self.P, self.y
         flat = self.even(P, 30)
         keep = np.clip((y - .07) / .05, 0, 1) * np.clip((.84 - y) / .04, 0, 1)
         for k in 'LR':
             keep = keep * (1 - self.arm[k] * np.clip((self.along[k][0] - 1.6) / .3, 0, 1))
-        P = P + (flat - P) * (soft * keep)[:, None]
+        P = P + (flat - P) * (np.maximum(soft, shape.cords(self)[1]) * keep if end else soft * keep)[:, None]
         move = np.zeros_like(P)
         for k in 'LR':
             t = self.along[k][0]
@@ -124,9 +119,6 @@ class Sizer:
         at = [.47, .53, .65 if self.sex == 'female' else .63, .72, .78, .815, .845, .88]
         s = smooth(y, at, [g['hips'], g['hips'], g['waist'], g['chest'], 1 + (g['chest'] - 1) * .8, 1 + (g['neck'] - 1) * .8, g['neck'], 1])
         cz = np.interp(y, *self.z)
-        # Once the muscles are gone the belly would stick out past the chest: a lean belly is flat.
-        front = np.clip((P[:, 2] - cz) / .04, 0, 1) * smooth(y, at[:5], [0, .35, 1, .1, 0])
-        move[:, 2] -= self.trunk * front * ((.34 if self.sex == 'male' else .08) * soft) * (P[:, 2] - cz)
         # The collarbones and shoulder blades keep their width: up there flesh is mostly front to back.
         wide = smooth(y, at, [1, 1, 1, .8, .45, .6, 1, 1])
         # A waist gets wider to the sides and the back, not into a belly.
@@ -136,24 +128,10 @@ class Sizer:
         depth = np.where(s > 1, depth, 1)
         move[:, 0] += self.trunk * (s - 1) * wide * P[:, 0]
         move[:, 2] += self.trunk * (s - 1) * depth * (P[:, 2] - cz)
-        return self.hips(P + self.even(move, 12))
-
-    def hips(self, P):
-        """Skin and flesh bridge the dip between waist and thigh: the outline there is one curve."""
-        y, body = self.y, 1 - sum(self.arm.values())
-        x = np.abs(P[:, 0])
-        at = np.linspace(.4, .64, 25)
-        half = np.array([np.percentile(x[(body > .7) & (np.abs(y - q) < .008)], 99) for q in at])
-        full = half.copy()
-        for i in range(len(at)):            # the outline pulled straight over its dips
-            for a in range(i):
-                for b in range(i + 1, len(at)):
-                    full[i] = max(full[i], half[a] + (half[b] - half[a]) * (at[i] - at[a]) / (at[b] - at[a]))
-        full = np.convolve(np.pad(full, 2, 'edge'), np.ones(5) / 5, 'valid')
-        grow = np.interp(y, at, full / half, left=1, right=1) - 1
-        out = P.copy()
-        out[:, 0] += self.even(P[:, 0] * grow * body * np.clip(x / np.interp(y, at, half), 0, 1) ** 2, 6)
-        return out
+        P = P + self.even(move, 12)
+        if not end: return P
+        cm = self.h / (100 * STATURE[self.sex])
+        return shape.dress(self, P, end, cm)
 
     def measure(self, P):
         h, up, out = self.h, np.array([0, 1., 0]), []
@@ -178,10 +156,13 @@ class Sizer:
         """`least`: the smallest factor for a place, where a tape reading would squeeze bone."""
         floor = np.array([least.get(n, .55) for n in NAMES])
         goal, f = np.array(GIRTHS[self.sex, end], float), np.ones(len(NAMES))
+        # shape.py sets the outline of waist and hips; only a little is left to do for these.
+        most = np.where(np.isin(NAMES, ['waist', 'hips']), 1.15, 1.7)
+        floor = np.maximum(floor, np.where(most < 1.2, .85, 0))
         for _ in range(9):
-            P = self.bend(f, soft)
-            f = np.clip(f * (goal / self.measure(P)) , floor, 1.7)
-        P = self.bend(f, soft)
+            P = self.bend(f, soft, end)
+            f = np.clip(f * (goal / self.measure(P)) , floor, most)
+        P = self.bend(f, soft, end)
         return P, f, self.measure(P)
 
 

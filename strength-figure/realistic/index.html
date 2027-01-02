@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Strength figure</title>
+  <meta name="theme-color" content="#0F1214">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="modulepreload" href="figure.js?v=5555c259">
+  <!-- A test page: nothing in the app links here, and it is not in sw.js's install list.
+       Colours and sizes are the app's own (css/app.css), copied so the page stays small. -->
+  <style>
+    @font-face { font-family: 'Barlow Semi Condensed'; font-weight: 700; font-display: swap; src: url(../../css/fonts/barlow-semi-condensed-700.woff2) format('woff2'); }
+    :root {
+      --ground: #0F1214; --raised: #1E2427; --ink: #ECEFEE; --ink-soft: #C3CACE; --ink-faint: #A7B0B5;
+      --rule: #242A2E; --accent: #D99A3E;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    body {
+      height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+      padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+      background: var(--ground); color: var(--ink); -webkit-text-size-adjust: 100%;
+      font: 400 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    }
+    header { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 14px 4px; }
+    h1 { font: 700 22px/1.1 'Barlow Semi Condensed', sans-serif; }
+    header span, footer, footer a { font-size: 11.5px; color: var(--ink-faint); }
+    #stage { position: relative; min-height: 0; }
+    #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+    #stage canvas:active { cursor: grabbing; }
+    #note { position: absolute; inset: 0; display: grid; place-items: center; padding: 14px; text-align: center; color: var(--ink-soft); pointer-events: none; }
+    #note[hidden] { display: none; }
+    #panel { padding: 8px 14px 10px; border-top: 1px solid var(--rule); }
+    .pair { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+    #show { grid-column: 1 / -1; }
+    .segmented { display: flex; gap: 2px; background: var(--raised); border-radius: 9px; padding: 2px; }
+    .segmented button {
+      flex: 1; min-height: 40px; border: 0; border-radius: 7px; background: none; padding: 0 6px;
+      font: inherit; font-weight: 600; color: var(--ink-faint); cursor: pointer; touch-action: manipulation;
+    }
+    .segmented button[aria-pressed="true"] { background: var(--ground); color: var(--ink); }
+    .segmented button:disabled { color: #7d868f; background: none; cursor: default; }
+    .rows { margin-top: 6px; }
+    .row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 40px 42px; align-items: center; gap: 8px; }
+    .row.head { font-size: 11.5px; color: var(--ink-faint); height: 18px; }
+    .row label { font-weight: 600; }
+    .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+    .row .size { font-weight: 700; color: var(--ink); }
+    .row.head span { text-align: right; }
+    input[type=range] { width: 100%; height: 38px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
+    footer { padding-top: 6px; }
+    @media (min-width: 800px) {
+      body { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 360px; }
+      header { grid-column: 1 / -1; padding: 18px 24px 6px; }
+      #panel { align-self: center; border: 0; padding: 0 24px 0 0; }
+      .pair { grid-template-columns: 1fr; }
+      .rows { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header><h1>Strength figure</h1><span>Made-up numbers</span></header>
+  <main id="stage"><p id="note">Loading…</p></main>
+  <section id="panel">
+    <div class="pair">
+      <div class="segmented" id="sex" role="group" aria-label="Gender">
+        <button type="button" data-value="male" aria-pressed="true">Male</button>
+        <button type="button" data-value="female" aria-pressed="false">Female</button>
+      </div>
+      <div class="segmented" id="look" role="group" aria-label="Look">
+        <button type="button" data-value="muscles" aria-pressed="true">Muscles</button>
+        <button type="button" data-value="sections" aria-pressed="false">Sections</button>
+        <button type="button" data-value="skin" aria-pressed="false">Skin</button>
+      </div>
+      <div class="segmented" id="show" role="group" aria-label="Show">
+        <button type="button" data-value="size" aria-pressed="false">Size</button>
+        <button type="button" data-value="color" aria-pressed="false">Color</button>
+        <button type="button" data-value="both" aria-pressed="true">Both</button>
+      </div>
+    </div>
+    <div class="rows">
+      <div class="row head"><i></i><i></i><span>Rank</span><span>Size</span></div>
+      <div class="row"><label for="chest">Chest</label><input type="range" id="chest" min="0" max="100"><output id="chest-rank"></output><output class="size" id="chest-size"></output></div>
+      <div class="row"><label for="shoulders">Shoulders</label><input type="range" id="shoulders" min="0" max="100"><output id="shoulders-rank"></output><output class="size" id="shoulders-size"></output></div>
+      <div class="row"><label for="quads">Quads</label><input type="range" id="quads" min="0" max="100"><output id="quads-rank"></output><output class="size" id="quads-size"></output></div>
+      <div class="row"><label for="weeks">Weeks off</label><input type="range" id="weeks" min="0" max="26"><output></output><output class="size" id="weeks-size"></output></div>
+    </div>
+    <footer>Bodies: Mustafa Cihat Aykaş (MIT), skin from MakeHuman (CC0), <a href="../../exercise-3d/LICENSES.txt">licenses</a></footer>
+  </section>
+  <script type="module" src="figure.js?v=5555c259"></script>
+</body>
+</html>

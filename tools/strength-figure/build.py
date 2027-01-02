@@ -18,7 +18,8 @@ from PIL import Image
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import dijkstra
 from scipy.ndimage import distance_transform_edt
-import areas
+from scipy.spatial import cKDTree
+import areas, shape
 from sizes import Sizer, NAMES, GIRTHS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +28,7 @@ MUSCLES = ['chest', 'shoulders', 'quads']
 GROUP = {'chest': (0, 1), 'shoulders': (2, 3, 4), 'quads': (5, 6, 7)}   # areas.SECTIONS
 # Sections that touch are in different channels; the height and the `arm` number tell the rest.
 CHANNEL = [0, 1, 2, 0, 1, 0, 1, 2]
-SOFT = {'low': .95, 'high': .25}     # how far the bulges are levelled out
+SOFT = {'male': {'low': .95, 'high': .25}, 'female': {'low': .95, 'high': .45}}     # how far the bulges are levelled out
 PICTURE = 1024
 
 
@@ -104,7 +105,44 @@ class Body:
         at = dict(self.at)
         for k in 'LR':
             at['wrist' + k] = self.rest[np.minimum(W('grip' + k), W('fore2' + k)) > .25].mean(0)
-        return Sizer(self.rest, self.tri, self.sex, arm, leg, at, self.even)
+        return Sizer(self.rest, self.tri, self.sex, arm, leg, at, self.even, self.mean)
+
+
+def plain(fine, body, belt, picture):
+    """The skin picture without the folds and points drawn on the breasts, and with little of the shadow
+    of the cords that shape.py took away: an even tone there."""
+    b, P = shape.BREAST, fine.P
+    y = P[:, 1] / body.h
+    side = np.degrees(np.arctan2(np.abs(P[:, 0]), P[:, 2] + .01 * body.h))
+    r = np.hypot((side - b['side']) / b['wide'], np.where(y > b['y'], (y - b['y']) / b['up'], (y - b['y']) / b['down']))
+    much = shape.smoothstep((1.3 - r) / .35) * (side < 90) * shape.smoothstep((.768 - y) / .012)
+    if body.sex == 'male':       # the gap painted between the stomach muscles below the navel
+        much = .8 * shape.smoothstep((.016 - np.abs(P[:, 0]) / body.h) / .006) * shape.smoothstep((y - .52) / .02) * shape.smoothstep((.603 - y) / .01) * (P[:, 2] > 0)
+        for s, high in shape.NIPPLES:      # the rings painted on the chest
+            far = np.hypot(P[:, 0] / body.h - s, y - high)
+            much = np.maximum(much, shape.smoothstep((.022 - far) / .008) * (P[:, 2] > 0))
+    much = np.maximum(much, .8 * belt[cKDTree(body.rest).query(P)[1]])
+    tone = fine.even(fine.light, 250)
+    n = picture.shape[0]
+    w = np.array([(a, c, 8 - a - c) for a in range(9) for c in range(9 - a)]) / 8
+    part = fine.faces[much[fine.weld[fine.faces]].max(1) > 0]
+    uv = np.einsum('kc,tcd->tkd', w, fine.uv[part]).reshape(-1, 2)
+    v = np.einsum('kc,tcd->tkd', w, np.stack([much, tone], 1)[fine.weld[part]]).reshape(-1, 2)
+    at = np.clip((uv[:, 1] * n).astype(int), 0, n - 1) * n + np.clip((uv[:, 0] * n).astype(int), 0, n - 1)
+    count = np.bincount(at, minlength=n * n)
+    much, tone = (np.bincount(at, v[:, k], n * n) / np.maximum(count, 1) for k in (0, 1))
+    far, (i, j) = distance_transform_edt(count.reshape(n, n) == 0, return_indices=True)
+    much, tone = (x.reshape(n, n)[i, j] * (far < 3) for x in (much, tone))
+    return picture * (1 - much) + tone * much
+
+
+def fade(P, share):
+    """Ends each muscle's share: nothing further than 7 cm from the muscle moves with it (chest: 10 cm)."""
+    out = share.copy()
+    for k, reach in enumerate((.098, .068, .068)):
+        far = cKDTree(P[share[:, k] > .5]).query(P)[0]
+        out[:, k] *= shape.smoothstep((reach - far) / .03)
+    return out
 
 
 def areas_picture(fine, label):
@@ -133,29 +171,37 @@ def areas_picture(fine, label):
 def make(sex):
     b = Body(sex)
     sizer = b.sizer()
-    low, _, got_low = sizer.fit('low', SOFT['low'])
-    high, _, got_high = sizer.fit('high', SOFT['high'])
+    low, _, got_low = sizer.fit('low', SOFT[sex]['low'])
+    high, _, got_high = sizer.fit('high', SOFT[sex]['high'])
     picture = np.asarray(Image.open(ROOT / f'exercise-3d/skins/{sex}.jpg').convert('L')).astype(float) / 255
     fine, label, _ = areas.sections(b, picture)
     mine = np.full(len(b.rest), areas.REST)
     mine[b.weld] = label[fine.weld[:len(b.weld)]]
     way = high - low
-    y, front = b.rest[:, 1] / b.h, b.rest[:, 2]
-    if sex == 'female':
-        # Breasts are not muscle: they ride on the ribs and do not get bigger.
-        bust = (y > .69) & (y < .763) & (np.abs(b.rest[:, 0]) < .1 * b.h) & (front > .01) & (sizer.trunk > .5)
-        k = b.even(bust.astype(float), 10)[:, None]
-        way = way * (1 - .8 * k)
     # How much each muscle's own number moves a point. Muscles fade into their neighbours.
-    share = np.stack([b.even(np.isin(mine, GROUP[m]).astype(float), 12) for m in MUSCLES], 1)
+    share = np.stack([np.isin(mine, GROUP[m]).astype(float) for m in MUSCLES], 1)
+    if sex == 'male':
+        # Below the chest the ribs give way over a hand's width, or they would stick out under a small chest.
+        far = dijkstra(b.graph, indices=np.nonzero(np.isin(mine, GROUP['chest']))[0], min_only=True)
+        below = shape.smoothstep((.085 - far) / .085) * shape.smoothstep((.745 - sizer.y) / .03) * (1 - sum(sizer.arm.values()))
+        share[:, 0] = np.maximum(share[:, 0], below)
+    near_muscle = b.even(np.isin(mine, range(areas.REST)).astype(float), 12) > .1
+    share = b.even(share, 12)
+    if sex == 'male':
+        share = shape.no_nipples(sizer, share).clip(0, 1)
+        share /= np.maximum(share.sum(1, keepdims=True), 1)
+    share = fade(low, share)
     near = lambda s: dijkstra(b.graph, indices=np.nonzero(np.isin(mine, s))[0], min_only=True)
     chest, side = near((0, 1)), near((3, 4))
     # Loose pieces nobody can reach count as chest; nothing is coloured there.
     reached = np.isfinite(chest) & np.isfinite(side)
     arm = np.zeros(len(chest))
     arm[reached] = (chest[reached] / np.maximum(chest + side, 1e-6)[reached]).clip(0, 1)
+    # A number of its own, 1 of 255, says: no muscle near, paint nothing.
+    arm = np.where(near_muscle, np.where(np.round(arm * 255) == 1, 0, arm), 1 / 255)
     table = {n: [round(float(a), 1), round(float(c), 1)] for n, a, c in zip(NAMES, got_low, got_high)}
-    return b, low, way, share, arm, areas_picture(fine, label), table, sizer.joints
+    picture = plain(fine, b, shape.cords(sizer)[0], picture)
+    return b, low, way, share, arm, areas_picture(fine, label), table, sizer.joints, picture
 
 
 def pack(path, faces, weld, uv, start, way, share, arm, more):
@@ -211,10 +257,10 @@ def pack(path, faces, weld, uv, start, way, share, arm, more):
 
 
 def write(sex, scratch):
-    b, start, way, share, arm, picture, table, joints = make(sex)
+    b, start, way, share, arm, picture, table, joints, skin = make(sex)
     size = pack(OUT / f'{sex}.bin', b.faces, b.weld, b.uv, start, way, share, arm,
                 dict(girths=table, joints={k: np.round(v, 4).tolist() for k, v in joints.items()}))
-    im = Image.open(ROOT / f'exercise-3d/skins/{sex}.jpg').convert('L').resize((1024, 1024), Image.LANCZOS)
+    im = Image.fromarray(np.round(skin * 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)
     im.convert('RGB').save(OUT / f'{sex}.webp', quality=72, method=6)
     Image.fromarray(picture).save(OUT / f'{sex}-areas.webp', lossless=True, method=6)
     if scratch:

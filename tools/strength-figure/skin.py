@@ -14,7 +14,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter, zoom
 from scipy.sparse import coo_matrix, diags
 from scipy.spatial import cKDTree
-import build
+import build, shape
 from sizes import Sizer, NAMES, GIRTHS
 
 SIZE = 1536
@@ -128,6 +128,23 @@ def clothes(sex, P, h, arm):
     return np.maximum(shorts, np.minimum.reduce([y - .675 * h, .86 * h - y, neck, side, (.5 - arm) * .12 + .3 * np.clip((y / h - .755) / .03, 0, 1)]))
 
 
+def plain_top(Q, P, T, h):
+    """The woman's top goes on smoothly where MakeHuman's body has a nipple. `Q`: the points before
+    anything was wrapped, which tell who lies beside whom; `P`: the finished ones."""
+    out = P.copy()
+    for s in (-1, 1):
+        x, y = s * Q[:, 0] / h, Q[:, 1] / h
+        tip = np.where((x > .025) & (x < .1) & (y > .67) & (y < .77), Q[:, 2], -np.inf).argmax()
+        d = (Q - Q[tip]) / h
+        ahead = np.array([s * .35, 0, .94])
+        u = np.cross(ahead, [0, 1, 0])
+        at = np.stack([d @ u, d[:, 1]], 1)
+        far = np.where((d @ ahead > -.05) & (np.linalg.norm(d, axis=1) < .07), np.linalg.norm(at, axis=1), 9)
+        me = np.nonzero(far < .024)[0]
+        out[me] = shape.patch(shape.spread(T, at * 10, me), P, (far > .024) & (far < .042), me, .001)
+    return out
+
+
 def normals(P, T):
     c = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
     n = np.zeros_like(P)
@@ -226,6 +243,7 @@ def make(folder, sex):
     W = lambda *k: b.weight[:, [b.joints.index(x) for x in k]].sum(1)
     V = trunk_over(V, used, arms['L'] + arms['R'], legs['L'] + legs['R'], start,
                    sum(W(*[n + k for n in ('upper', 'fore0', 'fore1', 'fore2', 'grip', 'thigh', 'shin', 'foot')]) for k in 'LR'))
+    plain = V[used]
     P = legs_over(V[used], [legs[k][used] for k in 'LR'], start, [W('thigh' + k, 'shin' + k, 'foot' + k) for k in 'LR'])
     # Head, hands and feet stay MakeHuman's own.
     fixed = sum(h.w(*hands[k], *feet[k]) for _, k in sides)[used]
@@ -261,7 +279,7 @@ def make(folder, sex):
         if low is None: low = P
         out[end], tables[end] = P, body.measure(P)
     near = cKDTree(start).query(low, k=6)[1]
-    share = share[near].mean(1)
+    share = build.fade(low, share[near].mean(1))
     cloth = clothes(sex, low, height, arm)
     inside = even(np.clip(cloth / .012, 0, 1), 2)[:, None]
     for end, P in out.items():
@@ -272,6 +290,7 @@ def make(folder, sex):
         top = np.clip((P[:, 1] / height - .63) / .03, 0, 1)[:, None]
         flat = level(P, 14) * (1 - top) + (flat + n * lift * 1.5) * top
         P = P + (flat - P) * inside
+        if sex == 'female': P = plain_top(plain, P, T, height)
         full = V.copy()
         full[used] = P + normals(P, T) * .003 * inside
         # Eyes, hair and the rest follow the points of the head.

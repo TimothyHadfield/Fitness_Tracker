@@ -1,5 +1,5 @@
 // The Strength figure test page (strength-figure/, built by tools/strength-figure/).
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { strengthPart, timePart, muscleSize, readBody, grow } from '../tools/strength-figure/core.js';
 
@@ -21,8 +21,8 @@ check('time off takes its share of the added size', near(muscleSize(90, 10), str
 // The tape: centimetres round the body of a person of average height, and how far a reading may be off.
 // These are the numbers and sources of docs/strength-figure-plan.md "Sizes", written here on purpose, not read from the build.
 const WANT = {
-  male: { arm: [28.5, 38.5], forearm: [25, 30.5], waist: [76, 82], thigh: [51.5, 64.5], calf: [34, 40.5] },
-  female: { arm: [24.5, 29.5], forearm: [21.5, 24], waist: [67, 71], thigh: [48.5, 56], calf: [32.5, 36] },
+  male: { arm: [28.5, 45], forearm: [25, 34], waist: [73, 79], thigh: [51.5, 71], calf: [34, 43.5] },
+  female: { arm: [24.5, 34], forearm: [21.5, 26], waist: [63.5, 67.5], thigh: [48.5, 62], calf: [32.5, 39] },
 };
 // The dressed body gets 0.8 cm more at the thigh, for the shorts.
 const OFF = { arm: 1, forearm: 1, waist: 1.5, thigh: 1.2, calf: 1 };
@@ -64,6 +64,18 @@ function tape({ points: p, triangles: t }, o, n, inside, one) {
   return ring.reduce((sum, q, i) => sum + Math.hypot(q[0] - ring.at(i - 1)[0], q[1] - ring.at(i - 1)[1]), 0);
 }
 
+/** How far the skin at point i stands out over the ring `from` to `to` metres around it, in millimetres. */
+function bump({ points: p, normals: n }, i, from, to) {
+  const ring = [];
+  for (let j = 0; j < p.length; j += 3) {
+    const d = [0, 1, 2].map((c) => p[j + c] - p[3 * i + c]), l = Math.hypot(...d);
+    if (l > from && l < to && n[j] * n[3 * i] + n[j + 1] * n[3 * i + 1] + n[j + 2] * n[3 * i + 2] > 0) ring.push([d, [n[j], n[j + 1], n[j + 2]]]);
+  }
+  if (ring.length < 6) return 0;
+  const way = [0, 1, 2].map((c) => ring.reduce((s, r) => s + r[1][c], 0)), l = Math.hypot(...way);
+  return -1000 * ring.reduce((s, [d]) => s + (d[0] * way[0] + d[1] * way[1] + d[2] * way[2]) / l, 0) / ring.length;
+}
+
 const open = (name) => { const f = readFileSync(at(`strength-figure/${name}.bin`)); return readBody(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
 
 for (const sex of ['male', 'female']) {
@@ -89,7 +101,7 @@ for (const sex of ['male', 'female']) {
 
     const start = {};
     for (const [end, size] of [['smallest', 0], ['biggest', 1]]) {
-      grow(body, [size, size, size]);
+      grow(body, [size, size, size, size]);
       for (const [what, want] of Object.entries(WANT[sex])) for (const k of what === 'waist' ? ['L'] : ['L', 'R']) {
         const got = girth(what, k);
         if (!size) start[what + k] = got;
@@ -101,15 +113,41 @@ for (const sex of ['male', 'female']) {
     for (let i = 0; i < rest.length; i += 3) if (normals[i] * start.normals[i] + normals[i + 1] * start.normals[i + 1] + normals[i + 2] * start.normals[i + 2] < 0) flipped++;
     // A few dozen points sit deep in the folds of the groin, where nobody sees them.
     check(`${name}: no folded skin`, flipped < rest.length / 3 / 300, flipped);
-    grow(body, [9, 9, 9]);
+    grow(body, [9, 9, 9, 9]);
     const most = girth('arm', 'L');
-    grow(body, [1, 1, 1]);
+    grow(body, [1, 1, 1, 1]);
     check(`${name}: never bigger than the biggest`, girth('arm', 'L') === most);
 
-    // One muscle alone: its own place answers to its own slider far more than the others do.
-    const quads = (sizes) => { grow(body, sizes); return girth('thigh', 'L') - start.thighL; };
-    const own = quads([0, 0, 1]), others = quads([1, 1, 0]);
-    check(`${name}: the thigh follows the quads`, own > 1.4 * others && others >= -0.1, `${own.toFixed(1)} / ${others.toFixed(1)}`);
+    // Each slider moves its own place only: everything else stays exactly where it was.
+    const { share } = body, count = rest.length / 3;
+    const moved = (from, to) => {
+      grow(body, from); const before = points.slice(); grow(body, to);
+      return (i) => Math.hypot(points[3 * i] - before[3 * i], points[3 * i + 1] - before[3 * i + 1], points[3 * i + 2] - before[3 * i + 2]);
+    };
+    ['chest', 'shoulders', 'quads'].forEach((muscle, m) => {
+      const core = [];
+      for (let i = 0; i < count; i++) if (share[m][i] > 127) core.push(i);
+      // Away: more than 7 cm from the muscle, 10 cm from the chest (docs/strength-figure-plan.md: its fade is longer).
+      const near = muscle === 'chest' ? 0.1 : 0.07;
+      const away = [];
+      for (let i = 0; i < count; i++) {
+        if (!core.some((c) => Math.hypot(rest[3 * i] - rest[3 * c], rest[3 * i + 1] - rest[3 * c + 1], rest[3 * i + 2] - rest[3 * c + 2]) < near)) away.push(i);
+      }
+      for (const others of [0, 0.41, 1]) {
+        const sizes = [others, others, others, others], low = sizes.with(m, 0), high = sizes.with(m, 1);
+        const far = moved(low, high), most = core.reduce((a, i) => Math.max(a, far(i)), 0);
+        check(`${name}: the ${muscle} slider moves the ${muscle}, others at ${others}`, core.length > 30 && most > 0.008, (most * 1000).toFixed(1));
+        const loose = away.filter((i) => far(i) > 0).length;
+        check(`${name}: the ${muscle} slider moves nothing else, others at ${others}`, away.length > count / 2 && loose === 0, `${loose} of ${away.length}`);
+      }
+    });
+    const far = moved([0.4, 0.4, 0.4, 0], [0.4, 0.4, 0.4, 1]);
+    let inside = 0, outside = 0;
+    for (let i = 0; i < count; i++) {
+      if (share.some((s) => s[i] === 255)) inside = Math.max(inside, far(i));
+      outside = Math.max(outside, far(i));
+    }
+    check(`${name}: the rest slider leaves the three muscles alone`, inside < 1e-6 && outside > 0.01, `${inside} / ${outside}`);
   }
   if (sex === 'female') {
     // The breast is not chest muscle: it must not grow with the chest slider on its own.
@@ -117,6 +155,37 @@ for (const sex of ['male', 'female']) {
     let front = -1;
     for (let i = 0; i < arm.length; i++) if (arm[i] < 128 && rest[3 * i + 1] > 0.69 * 1.71 && rest[3 * i + 1] < 0.74 * 1.71 && (front < 0 || rest[3 * i + 2] > rest[3 * front + 2])) front = i;
     check('female: the breast is not chest muscle', share[0][front] < 26, share[0][front]);
+  }
+  // Nothing on the chest comes to a point: the woman's breast is as under a top, the man's chest is plain.
+  for (const size of [0, 0.41, 1]) {
+    grow(muscles, [size, size, size, size]);
+    const { normals } = muscles;
+    if (sex === 'male') {
+      // A nipple is a spot of a centimetre where the skin faces every way; a plain chest faces about one way
+      // there. The body file still has its many tiny triangles at that spot, which is how it is found.
+      for (const [k, s] of [['L', -1], ['R', 1]]) {
+        const { rest: p } = muscles, chest = [];
+        for (let i = 0; i < p.length; i += 3) if (p[i + 2] > 0.02 && s * p[i] > 0.07 && s * p[i] < 0.19 && p[i + 1] > 1.22 && p[i + 1] < 1.38) chest.push(i);
+        const close = (i, d) => chest.filter((j) => Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1], p[i + 2] - p[j + 2]) < d);
+        const middle = chest.map((i) => [close(i, 0.006).length, i]).reduce((a, b) => b[0] > a[0] ? b : a)[1];
+        const spot = close(middle, 0.008).map((i) => [...normals.subarray(i, i + 3)]);
+        const way = [0, 1, 2].map((c) => spot.reduce((a, n) => a + n[c], 0)), l = Math.hypot(...way);
+        const turn = Math.max(...spot.map((n) => Math.acos(Math.min(1, (n[0] * way[0] + n[1] * way[1] + n[2] * way[2]) / l)))) * 180 / Math.PI;
+        check(`male, ${size}: no point on the chest, ${k}`, spot.length > 20 && turn < 30, `${turn.toFixed(0)} degrees, ${spot.length} points`);
+      }
+      continue;
+    }
+    const { rest: p, arm } = muscles, h = HEIGHT[sex];        // where a point is on the smallest body
+    for (const [k, s] of [['L', -1], ['R', 1]]) {
+      let most = 0, where = 0;
+      for (let i = 0; i < arm.length; i++) {
+        const x = s * p[3 * i] / h, y = p[3 * i + 1] / h;
+        if (p[3 * i + 2] < 0.02 || x < 0.02 || x > 0.075 || y < 0.68 || y > 0.74) continue;
+        const b = bump(muscles, i, 0.008, 0.014);
+        if (b > most) [most, where] = [b, [x, y].map((v) => v.toFixed(3))];
+      }
+      check(`${sex}, ${size}: no point on the chest, ${k}`, most > 0 && most < 3, `${most.toFixed(1)} mm at ${where}`);
+    }
   }
 }
 
@@ -131,6 +200,18 @@ check('not in the offline install list', !readFileSync(at('sw.js'), 'utf8').incl
 const linked = ['index.html', ...readdirSync(at('js')).map((f) => `js/${f}`)].filter((f) => f.endsWith('.js') || f.endsWith('.html'))
   .filter((f) => readFileSync(at(f), 'utf8').includes('strength-figure'));
 check('not linked from the app', linked.length === 0, linked.join());
+check('a slider for the rest of the body', /id="rest"/.test(page) && /id="rest-size"/.test(page));
+// The version before this one stays as it was, on its own page that nothing links to.
+const kept = at('strength-figure/realistic/index.html');
+check('the realistic version is kept', existsSync(kept) && ['male.bin', 'female.bin', 'male-skin.bin', 'female-skin.bin', 'figure.js'].every((f) => existsSync(new URL(f, kept))));
+if (existsSync(kept)) {
+  const old = readFileSync(kept, 'utf8');
+  check('realistic: asks not to be indexed', /name="robots" content="noindex/.test(old));
+  const files = [...old.matchAll(/(?:href|src)="([^"#]+)"|url\(([^)]+)\)/g)].map((m) => (m[1] ?? m[2]).split('?')[0]);
+  const gone = files.filter((f) => !existsSync(new URL(f, kept)));
+  check('realistic: every file it asks for is there', files.length > 3 && gone.length === 0, gone.join());
+}
+check('realistic: no link to it', !(page + script).includes('realistic'));
 const wire = gzipSync(page).length + gzipSync(script).length + gzipSync(readFileSync(at('strength-figure/male.bin'))).length
   + statSync(at('strength-figure/male.webp')).size + statSync(at('strength-figure/male-areas.webp')).size + statSync(at('css/fonts/barlow-semi-condensed-700.woff2')).size;
 check('first load under 1.2 MB', wire < 1.2e6, wire);
